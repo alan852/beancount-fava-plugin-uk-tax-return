@@ -1,0 +1,310 @@
+import datetime
+import logging
+from decimal import Decimal
+from typing import Any, Dict, List, Optional, Tuple
+import pandas as pd
+
+try:
+    from beanquery import query
+except ImportError:
+    from beancount.query import query
+
+from .exchange_rates import HMRCRateFetcher, default_rate_fetcher
+from .tax_calculator import generate_tax_summary, parse_tax_year
+
+logger = logging.getLogger(__name__)
+
+
+class LedgerQueryRunner:
+    """Executes BQL queries against Beancount ledger entries and builds tax report data."""
+
+    def __init__(
+        self,
+        entries: List[Any],
+        options_map: Dict[str, Any],
+        queries: Dict[str, str],
+        payee_country_map: Optional[Dict[str, str]] = None,
+        rate_fetcher: Optional[HMRCRateFetcher] = None,
+    ):
+        self.entries = entries
+        self.options_map = options_map
+        self.queries = queries
+        self.payee_country_map = payee_country_map or {}
+        self.rate_fetcher = rate_fetcher or default_rate_fetcher
+
+    def _extract_positions(self, columns: List[str], rows: List[Tuple], suffix: str = "") -> List[Dict[str, Any]]:
+        """Parses query result rows into normalized dicts with date, payee, amount, currency."""
+        results: List[Dict[str, Any]] = []
+        if not rows:
+            return results
+
+        date_idx = columns.index("date") if "date" in columns else 0
+        payee_idx = columns.index("payee") if "payee" in columns else 1
+        amount_idx = columns.index("amount") if "amount" in columns else 2
+
+        for r in rows:
+            row_date = r[date_idx]
+            row_payee = r[payee_idx] or ""
+            row_amt = r[amount_idx]
+
+            # Handle Inventory object
+            if hasattr(row_amt, "get_positions"):
+                positions = row_amt.get_positions()
+                if positions:
+                    for pos in positions:
+                        results.append({
+                            "date": row_date,
+                            "payee": row_payee,
+                            f"amount{suffix}": pos.units.number,
+                            f"currency{suffix}": pos.units.currency,
+                        })
+                else:
+                    results.append({
+                        "date": row_date,
+                        "payee": row_payee,
+                        f"amount{suffix}": Decimal(0),
+                        f"currency{suffix}": "GBP",
+                    })
+            # Handle Amount object
+            elif hasattr(row_amt, "number") and hasattr(row_amt, "currency"):
+                results.append({
+                    "date": row_date,
+                    "payee": row_payee,
+                    f"amount{suffix}": row_amt.number,
+                    f"currency{suffix}": row_amt.currency,
+                })
+            # Handle direct number
+            elif isinstance(row_amt, (Decimal, int, float)):
+                results.append({
+                    "date": row_date,
+                    "payee": row_payee,
+                    f"amount{suffix}": Decimal(str(row_amt)),
+                    f"currency{suffix}": "GBP",
+                })
+            else:
+                results.append({
+                    "date": row_date,
+                    "payee": row_payee,
+                    f"amount{suffix}": Decimal(0),
+                    f"currency{suffix}": "GBP",
+                })
+
+        return results
+
+    def _run_single_query(self, query_key: str, start_year: int, end_year: int, user: str, suffix: str = "") -> List[Dict[str, Any]]:
+        """Executes a single formatted BQL query."""
+        if query_key not in self.queries:
+            logger.warning(f"Query '{query_key}' is not configured.")
+            return []
+
+        query_str = self.queries[query_key].format(start_year=start_year, end_year=end_year, user=user)
+        try:
+            rtypes, rrows = query.run_query(self.entries, self.options_map, query_str)
+            columns = [c.name for c in rtypes]
+            return self._extract_positions(columns, rrows, suffix)
+        except Exception as e:
+            logger.error(f"Error running query '{query_key}': {e}")
+            return []
+
+    def _enrich_employments(self, employments: pd.DataFrame) -> pd.DataFrame:
+        """Fills missing values and converts salary, pension, and benefits to GBP."""
+        if employments.empty:
+            return pd.DataFrame(columns=[
+                "date", "payee", "amount_salary", "currency_salary", "salary_gbp",
+                "amount_pension", "currency_pension", "pension_gbp",
+                "amount_benefit", "currency_benefit", "benefit_gbp", "taxable_income"
+            ])
+
+        for col, default in [
+            ("amount_salary", Decimal(0)),
+            ("amount_pension", Decimal(0)),
+            ("amount_benefit", Decimal(0)),
+            ("currency_salary", "GBP"),
+            ("currency_pension", "GBP"),
+            ("currency_benefit", "GBP"),
+        ]:
+            if col not in employments.columns:
+                employments[col] = default
+            else:
+                employments[col] = employments[col].fillna(default)
+
+        # Convert to GBP using HMRC exchange rate client
+        employments["salary_gbp"] = employments.apply(
+            lambda r: self.rate_fetcher.convert_to_gbp(r["amount_salary"], r["currency_salary"], r["date"]),
+            axis=1,
+        )
+        employments["pension_gbp"] = employments.apply(
+            lambda r: self.rate_fetcher.convert_to_gbp(r["amount_pension"], r["currency_pension"], r["date"]),
+            axis=1,
+        )
+        employments["benefit_gbp"] = employments.apply(
+            lambda r: self.rate_fetcher.convert_to_gbp(r["amount_benefit"], r["currency_benefit"], r["date"]),
+            axis=1,
+        )
+
+        # Taxable income from employment = Gross Salary - Pension deduction
+        employments["taxable_income"] = employments["salary_gbp"] - employments["pension_gbp"]
+        return employments
+
+    def _enrich_interests(self, interests: pd.DataFrame) -> pd.DataFrame:
+        """Assigns country and converts interest amounts to GBP."""
+        if interests.empty:
+            return pd.DataFrame(columns=[
+                "date", "payee", "amount_interest", "currency_interest", "interest_gbp", "country"
+            ])
+
+        if "amount_interest" not in interests.columns:
+            interests["amount_interest"] = Decimal(0)
+        else:
+            interests["amount_interest"] = interests["amount_interest"].fillna(Decimal(0))
+
+        if "currency_interest" not in interests.columns:
+            interests["currency_interest"] = "GBP"
+        else:
+            interests["currency_interest"] = interests["currency_interest"].fillna("GBP")
+
+        interests["exchange_rate"] = interests.apply(
+            lambda r: self.rate_fetcher.get_rate(r["date"], r["currency_interest"]),
+            axis=1,
+        )
+        interests["interest_gbp"] = interests.apply(
+            lambda r: self.rate_fetcher.convert_to_gbp(r["amount_interest"], r["currency_interest"], r["date"]),
+            axis=1,
+        )
+        interests["country"] = interests.apply(
+            lambda r: self.payee_country_map.get(r["payee"], "United Kingdom"),
+            axis=1,
+        )
+        return interests
+
+    def _enrich_paye(self, paye: pd.DataFrame) -> pd.DataFrame:
+        """Converts PAYE deductions to GBP."""
+        if paye.empty:
+            return pd.DataFrame(columns=["date", "payee", "amount_paye", "currency_paye", "paye_gbp"])
+
+        if "amount_paye" not in paye.columns:
+            paye["amount_paye"] = Decimal(0)
+        else:
+            paye["amount_paye"] = paye["amount_paye"].fillna(Decimal(0))
+
+        if "currency_paye" not in paye.columns:
+            paye["currency_paye"] = "GBP"
+        else:
+            paye["currency_paye"] = paye["currency_paye"].fillna("GBP")
+
+        paye["paye_gbp"] = paye.apply(
+            lambda r: self.rate_fetcher.convert_to_gbp(r["amount_paye"], r["currency_paye"], r["date"]),
+            axis=1,
+        )
+        return paye
+
+    def generate_report(self, tax_year: str, user: str) -> Dict[str, Any]:
+        """Runs all queries and calculates the full UK tax return breakdown for a given tax year and user."""
+        start_year, end_year = parse_tax_year(tax_year)
+
+        # 1. Fetch Employments (Salaries, Pensions, Benefits)
+        salaries = self._run_single_query("salary_query", start_year, end_year, user, "_salary")
+        pensions = self._run_single_query("pension_query", start_year, end_year, user, "_pension")
+        benefits = self._run_single_query("benefit_query", start_year, end_year, user, "_benefit")
+
+        salaries_df = pd.DataFrame(salaries)
+        pensions_df = pd.DataFrame(pensions)
+        benefits_df = pd.DataFrame(benefits)
+
+        employments_df = pd.DataFrame()
+        if not salaries_df.empty:
+            employments_df = salaries_df
+        if not pensions_df.empty:
+            if employments_df.empty:
+                employments_df = pensions_df
+            else:
+                employments_df = employments_df.merge(pensions_df, on=["date", "payee"], how="outer")
+        if not benefits_df.empty:
+            if employments_df.empty:
+                employments_df = benefits_df
+            else:
+                employments_df = employments_df.merge(benefits_df, on=["date", "payee"], how="outer")
+
+        employments_df = self._enrich_employments(employments_df)
+        if not employments_df.empty and "payee" in employments_df.columns:
+            employments_df = employments_df[employments_df["payee"] != "Null"]
+
+        # 2. Fetch Interests
+        interests = self._run_single_query("interest_query", start_year, end_year, user, "_interest")
+        interests_df = pd.DataFrame(interests)
+        interests_df = self._enrich_interests(interests_df)
+        if not interests_df.empty and "payee" in interests_df.columns:
+            interests_df = interests_df[interests_df["payee"] != "Null"]
+
+        # 3. Fetch PAYE
+        paye = self._run_single_query("paye_query", start_year, end_year, user, "_paye")
+        paye_df = pd.DataFrame(paye)
+        paye_df = self._enrich_paye(paye_df)
+
+        # 4. Generate Summary & Tax calculation
+        summary = generate_tax_summary(employments_df, interests_df, paye_df)
+
+        # 5. Format Employment tables by employer
+        employer_breakdowns = {}
+        if not employments_df.empty:
+            for employer, df in employments_df.groupby("payee"):
+                records = []
+                for _, row in df.sort_values("date").iterrows():
+                    d_str = row["date"].strftime("%Y-%m-%d") if hasattr(row["date"], "strftime") else str(row["date"])
+                    records.append({
+                        "date": d_str,
+                        "salary_orig": f"{row['amount_salary']:,.2f} {row['currency_salary']}",
+                        "salary_gbp": float(row["salary_gbp"]),
+                        "pension_orig": f"{row['amount_pension']:,.2f} {row['currency_pension']}",
+                        "pension_gbp": float(row["pension_gbp"]),
+                        "benefit_orig": f"{row['amount_benefit']:,.2f} {row['currency_benefit']}",
+                        "benefit_gbp": float(row["benefit_gbp"]),
+                        "taxable_income": float(row["taxable_income"]),
+                    })
+                employer_breakdowns[employer] = {
+                    "records": records,
+                    "total_taxable_income": float(df["taxable_income"].sum()),
+                    "total_benefits": float(df["benefit_gbp"].sum()),
+                    "total_pensions": float(df["pension_gbp"].sum()),
+                    "total_salaries": float(df["salary_gbp"].sum()),
+                }
+
+        # 6. Format Interest tables by Country & Payee
+        interest_breakdowns = {}
+        if not interests_df.empty:
+            sorted_interests = interests_df.sort_values(["country", "payee", "currency_interest", "date"])
+            for (country, payee, currency), df in sorted_interests.groupby(["country", "payee", "currency_interest"]):
+                if country not in interest_breakdowns:
+                    country_total_gbp = float(interests_df[interests_df["country"] == country]["interest_gbp"].sum())
+                    interest_breakdowns[country] = {
+                        "country_total_gbp": country_total_gbp,
+                        "accounts": {},
+                    }
+                records = []
+                for _, row in df.sort_values("date").iterrows():
+                    d_str = row["date"].strftime("%Y-%m") if hasattr(row["date"], "strftime") else str(row["date"])
+                    records.append({
+                        "date": d_str,
+                        "amount_orig": float(row["amount_interest"]),
+                        "currency": str(row["currency_interest"]),
+                        "exchange_rate": float(row["exchange_rate"]),
+                        "amount_gbp": float(row["interest_gbp"]),
+                    })
+                interest_breakdowns[country]["accounts"][f"{payee} ({currency})"] = {
+                    "records": records,
+                    "total_orig": float(df["amount_interest"].sum()),
+                    "currency": currency,
+                    "is_foreign": currency.upper() not in ("GBP", "GBX", "POUND", "STERLING"),
+                    "total_gbp": float(df["interest_gbp"].sum()),
+                }
+
+        return {
+            "tax_year": tax_year,
+            "user": user,
+            "summary": summary,
+            "employer_breakdowns": employer_breakdowns,
+            "interest_breakdowns": interest_breakdowns,
+            "has_employments": not employments_df.empty,
+            "has_interests": not interests_df.empty,
+            "has_paye": not paye_df.empty,
+        }

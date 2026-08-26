@@ -1,0 +1,459 @@
+{% set user = extension.get_selected_user() %}
+{% set tax_year = extension.get_selected_tax_year() %}
+{% set users = extension.get_users() %}
+{% set tax_years = extension.get_tax_years() %}
+{% set report = extension.get_report_data(user, tax_year) %}
+{% set summary = report.summary %}
+{% set metrics = summary.summary_metrics %}
+
+<div class="uk-tax-return-container">
+  <style>
+    .uk-tax-return-container {
+      margin: 0 0 3rem;
+      color: var(--text-color);
+      font-family: var(--font-family, inherit);
+    }
+    .uk-tax-sticky-header {
+      position: sticky;
+      top: -1.5em;
+      z-index: 50;
+      background-color: var(--background);
+      margin: -1.5em -1.5em 1.5rem -1.5em;
+      padding: 1.5em 1.5em 0.85rem 1.5em;
+      border-bottom: 2px solid var(--border, #d9d9d9);
+      box-shadow: 0 8px 16px -4px rgba(0, 0, 0, 0.2);
+    }
+    .uk-tax-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.6rem 0.85rem;
+      background-color: var(--background-darker, #f2f2f2);
+      border: 1px solid var(--border, #d9d9d9);
+      border-radius: 6px;
+      margin-bottom: 0.75rem;
+    }
+    .uk-tax-filters {
+      display: flex;
+      align-items: center;
+      gap: 1.25rem;
+      flex-wrap: wrap;
+    }
+    .uk-tax-filter-group {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .uk-tax-filter-group label {
+      font-weight: 600;
+      font-size: 0.85rem;
+      color: var(--text-color);
+    }
+    .uk-tax-filter-group select {
+      padding: 0.35rem 0.75rem;
+      border: 1px solid var(--border, #ccc);
+      border-radius: 4px;
+      background: var(--background, #fff);
+      color: var(--text-color, #333);
+      font-size: 0.85rem;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .uk-tax-filter-group select:focus {
+      outline: none;
+      border-color: var(--link-color, #0065a3);
+    }
+    .uk-tax-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.25rem 0.6rem;
+      border-radius: 4px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      background: var(--background-darkest, #e6e6e6);
+      color: var(--link-color, #0065a3);
+      border: 1px solid var(--border-lighter, #e6e6e6);
+      text-decoration: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .uk-tax-badge-link {
+      cursor: pointer;
+    }
+    .uk-tax-badge-link:hover {
+      background: var(--background-button, #ccc);
+      color: var(--link-color, #0065a3);
+      border-color: var(--link-color, #0065a3);
+    }
+    .uk-tax-ext-icon {
+      font-size: 0.85em;
+      opacity: 0.85;
+    }
+    .uk-tax-cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 0.65rem;
+      margin-bottom: 0.25rem;
+    }
+    .uk-tax-card {
+      background-color: var(--background-darker, #f9f9f9);
+      border: 1px solid var(--border, #e2e8f0);
+      border-radius: 6px;
+      padding: 0.65rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .uk-tax-card:hover {
+      background-color: var(--background-darkest, #f0f0f0);
+    }
+    .uk-tax-card-title {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-color-lightest, #777);
+      margin-bottom: 0.25rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .uk-tax-card-value {
+      font-size: 1.25rem;
+      font-weight: 700;
+      color: var(--text-color);
+      font-family: var(--font-family-monospaced, monospace);
+      line-height: 1.2;
+    }
+    .uk-tax-card-footer {
+      margin-top: 0.3rem;
+      font-size: 0.72rem;
+      color: var(--text-color-lightest, #888);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .uk-tax-card-accent {
+      border-left: 4px solid var(--link-color, #0065a3);
+    }
+    .uk-tax-card-payable {
+      border-left: 4px solid var(--diff-red, #ca6868);
+    }
+    .uk-tax-card-refund {
+      border-left: 4px solid var(--diff-green, #68ca70);
+    }
+    .uk-tax-section {
+      margin-bottom: 2.25rem;
+    }
+    .uk-tax-section-title {
+      font-size: 1.2rem;
+      font-weight: 600;
+      margin: 1.75rem 0 0.85rem;
+      padding-bottom: 0.4rem;
+      border-bottom: 2px solid var(--border, #ccc);
+      color: var(--heading-color, var(--text-color));
+    }
+    .uk-tax-subheading {
+      font-size: 1rem;
+      font-weight: 600;
+      margin: 1.25rem 0 0.5rem;
+      color: var(--heading-color, var(--text-color));
+    }
+    .uk-tax-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 0.5rem 0 1.25rem;
+      font-size: 0.85rem;
+      background: var(--background, #fff);
+    }
+    .uk-tax-table th {
+      background-color: var(--table-header-background, var(--background-darkest, #e6e6e6));
+      color: var(--table-header-text, var(--text-color));
+      border: 1px solid var(--table-border, var(--border, #ccc));
+      padding: 0.5rem 0.75rem;
+      font-weight: 600;
+      text-align: left;
+    }
+    .uk-tax-table td {
+      border: 1px solid var(--table-border, var(--border-lighter, #e6e6e6));
+      padding: 0.45rem 0.75rem;
+      color: var(--text-color);
+    }
+    .uk-tax-table tbody tr:nth-child(even) {
+      background-color: var(--table-background-even, var(--background-darker, #f7f7f7));
+    }
+    .uk-tax-table tbody tr:hover {
+      background-color: var(--background-darkest, #efefef);
+    }
+    .uk-tax-table .num {
+      text-align: right;
+      font-family: var(--font-family-monospaced, monospace);
+      font-variant-numeric: tabular-nums;
+    }
+    .uk-tax-table tr.highlight-row {
+      font-weight: 700;
+      background-color: var(--background-darkest, #eaeaea) !important;
+    }
+    .uk-tax-empty {
+      padding: 1.5rem;
+      text-align: center;
+      color: var(--text-color-lightest, #888);
+      font-style: italic;
+      background: var(--background-darker, rgba(0,0,0,0.02));
+      border: 1px dashed var(--border, #ccc);
+      border-radius: 6px;
+    }
+  </style>
+
+  <!-- Sticky Header: Filter Toolbar & KPI Summary Cards -->
+  <div class="uk-tax-sticky-header">
+    <!-- Filter Toolbar -->
+    <form method="get" class="uk-tax-toolbar">
+      <div class="uk-tax-filters">
+        <div class="uk-tax-filter-group">
+          <label for="tax_year_select">Tax Year:</label>
+          <select id="tax_year_select" name="tax_year" onchange="this.form.submit()">
+            {% for yr in tax_years %}
+              <option value="{{ yr }}" {% if yr == tax_year %}selected{% endif %}>{{ yr }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        {% if users|length > 1 %}
+        <div class="uk-tax-filter-group">
+          <label for="user_select">Taxpayer:</label>
+          <select id="user_select" name="user" onchange="this.form.submit()">
+            {% for u in users %}
+              <option value="{{ u }}" {% if u == user %}selected{% endif %}>{{ u }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% else %}
+          <input type="hidden" name="user" value="{{ user }}">
+        {% endif %}
+      </div>
+
+      <div>
+        <a href="https://www.trade-tariff.service.gov.uk/exchange_rates" target="_blank" rel="noopener noreferrer" class="uk-tax-badge uk-tax-badge-link" title="Open official HMRC monthly exchange rates in a new tab">
+          <span>✓</span> Official HMRC Rates Applied <span class="uk-tax-ext-icon">↗</span>
+        </a>
+      </div>
+    </form>
+
+    <!-- KPI Metric Summary Cards -->
+    <div class="uk-tax-cards-grid">
+      <div class="uk-tax-card uk-tax-card-accent">
+        <div class="uk-tax-card-title">Total Income</div>
+        <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.total_income) }}</div>
+        <div class="uk-tax-card-footer">Salaries + Benefits + Interest</div>
+      </div>
+
+      <div class="uk-tax-card">
+        <div class="uk-tax-card-title">Personal Allowance</div>
+        <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.personal_allowance) }}</div>
+        <div class="uk-tax-card-footer">Tax-free allowance</div>
+      </div>
+
+      <div class="uk-tax-card">
+        <div class="uk-tax-card-title">Total Taxable Income</div>
+        <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.taxable_income) }}</div>
+        <div class="uk-tax-card-footer">Income above allowance</div>
+      </div>
+
+      <div class="uk-tax-card">
+        <div class="uk-tax-card-title">Total Tax Calculated</div>
+        <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.total_tax_calculated) }}</div>
+        <div class="uk-tax-card-footer">Income tax liability</div>
+      </div>
+
+      <div class="uk-tax-card">
+        <div class="uk-tax-card-title">PAYE Tax Deducted</div>
+        <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.paye_deducted) }}</div>
+        <div class="uk-tax-card-footer">Tax paid at source</div>
+      </div>
+
+      {% if metrics.net_tax_due >= 0 %}
+      <div class="uk-tax-card uk-tax-card-payable">
+        <div class="uk-tax-card-title">Net Tax Due (Payable)</div>
+        <div class="uk-tax-card-value" style="color: var(--diff-red, #ca6868);">£{{ "{:,.2f}".format(metrics.net_tax_due) }}</div>
+        <div class="uk-tax-card-footer">Amount payable to HMRC</div>
+      </div>
+      {% else %}
+      <div class="uk-tax-card uk-tax-card-refund">
+        <div class="uk-tax-card-title">Net Tax Refund Due</div>
+        <div class="uk-tax-card-value" style="color: var(--diff-green, #68ca70);">£{{ "{:,.2f}".format(metrics.net_tax_due|abs) }}</div>
+        <div class="uk-tax-card-footer">Repayment due from HMRC</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Section 1: Self Assessment Summary & Tax Calculation -->
+  <div class="uk-tax-section">
+    <h2 class="uk-tax-section-title">Income Tax Summary & Calculation</h2>
+
+    <h3 class="uk-tax-subheading">Income Breakdown</h3>
+    <table class="uk-tax-table">
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th class="num">Amount (£)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k, row in summary.income.items() %}
+        <tr class="{% if row.highlight %}highlight-row{% endif %}">
+          <td>{{ row.title }}</td>
+          <td class="num">£{{ "{:,.2f}".format(row.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="uk-tax-subheading">Income Tax Calculation</h3>
+    <table class="uk-tax-table">
+      <thead>
+        <tr>
+          <th>Band / Description</th>
+          <th class="num">Band Amount (£)</th>
+          <th class="num">Rate (%)</th>
+          <th class="num">Tax Amount (£)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k, row in summary.calculation.items() %}
+        <tr class="{% if row.highlight %}highlight-row{% endif %}">
+          <td>{{ row.title }}</td>
+          <td class="num">{% if 'sup1' in row %}£{{ "{:,.2f}".format(row.sup1) }}{% else %}-{% endif %}</td>
+          <td class="num">{% if 'sup2' in row %}{{ row.sup2 }}%{% else %}-{% endif %}</td>
+          <td class="num">£{{ "{:,.2f}".format(row.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+
+    <h3 class="uk-tax-subheading">Tax Deductions & Final Assessment</h3>
+    <table class="uk-tax-table">
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th class="num">Amount (£)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for k, row in summary.tax_deducted.items() %}
+        <tr class="{% if row.highlight %}highlight-row{% endif %}">
+          <td>{{ row.title }}</td>
+          <td class="num">£{{ "{:,.2f}".format(row.amount) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <!-- Section 2: Salary and Benefits Breakdown -->
+  <div class="uk-tax-section">
+    <h2 class="uk-tax-section-title">Salary and Benefits Breakdown</h2>
+    {% if report.employer_breakdowns %}
+      {% for employer, emp in report.employer_breakdowns.items() %}
+        <h3 class="uk-tax-subheading">{{ employer }}</h3>
+        <table class="uk-tax-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th class="num">Gross Salary (Orig)</th>
+              <th class="num">Gross Salary (£)</th>
+              <th class="num">Pension Relief (Orig)</th>
+              <th class="num">Pension Relief (£)</th>
+              <th class="num">Benefits (Orig)</th>
+              <th class="num">Benefits (£)</th>
+              <th class="num">Taxable Income (£)</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rec in emp.records %}
+            <tr>
+              <td>{{ rec.date }}</td>
+              <td class="num">{{ rec.salary_orig }}</td>
+              <td class="num">£{{ "{:,.2f}".format(rec.salary_gbp) }}</td>
+              <td class="num">{{ rec.pension_orig }}</td>
+              <td class="num">£{{ "{:,.2f}".format(rec.pension_gbp) }}</td>
+              <td class="num">{{ rec.benefit_orig }}</td>
+              <td class="num">£{{ "{:,.2f}".format(rec.benefit_gbp) }}</td>
+              <td class="num"><strong>£{{ "{:,.2f}".format(rec.taxable_income) }}</strong></td>
+            </tr>
+            {% endfor %}
+            <tr class="highlight-row">
+              <td>Total for {{ employer }}</td>
+              <td class="num">-</td>
+              <td class="num">£{{ "{:,.2f}".format(emp.total_salaries) }}</td>
+              <td class="num">-</td>
+              <td class="num">£{{ "{:,.2f}".format(emp.total_pensions) }}</td>
+              <td class="num">-</td>
+              <td class="num">£{{ "{:,.2f}".format(emp.total_benefits) }}</td>
+              <td class="num">£{{ "{:,.2f}".format(emp.total_taxable_income) }}</td>
+            </tr>
+          </tbody>
+        </table>
+      {% endfor %}
+    {% else %}
+      <div class="uk-tax-empty">No employment salary or benefit transactions recorded for this tax year.</div>
+    {% endif %}
+  </div>
+
+  <!-- Section 3: Interest and Savings Breakdown -->
+  <div class="uk-tax-section">
+    <h2 class="uk-tax-section-title">Interest and Savings Breakdown</h2>
+    {% if report.interest_breakdowns %}
+      {% for country, cdata in report.interest_breakdowns.items() %}
+        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-top: 1rem;">
+          <h3 class="uk-tax-subheading">{{ country }}</h3>
+          <span style="font-weight: 600; font-size: 0.9rem; font-family: var(--font-family-monospaced, monospace);">Total for {{ country }}: £{{ "{:,.2f}".format(cdata.country_total_gbp) }}</span>
+        </div>
+
+        {% for acc_name, acc in cdata.accounts.items() %}
+          <h4 style="margin: 0.5rem 0 0.25rem; font-size: 0.9rem; font-weight: 600; color: var(--text-color-lighter);">
+            {{ acc_name }}
+          </h4>
+          <table class="uk-tax-table">
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th class="num">Interest ({{ acc.currency }})</th>
+                {% if acc.is_foreign %}
+                  <th class="num">HMRC Rate ({{ acc.currency }}/£)</th>
+                {% endif %}
+                <th class="num">Interest in GBP (£)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for rec in acc.records %}
+              <tr>
+                <td>{{ rec.date }}</td>
+                <td class="num">{{ "{:,.2f}".format(rec.amount_orig) }} {{ rec.currency }}</td>
+                {% if acc.is_foreign %}
+                  <td class="num">{{ "{:,.4f}".format(rec.exchange_rate) }}</td>
+                {% endif %}
+                <td class="num">£{{ "{:,.2f}".format(rec.amount_gbp) }}</td>
+              </tr>
+              {% endfor %}
+              <tr class="highlight-row">
+                <td>Total for {{ acc_name }}</td>
+                <td class="num">{{ "{:,.2f}".format(acc.total_orig) }} {{ acc.currency }}</td>
+                {% if acc.is_foreign %}
+                  <td class="num">-</td>
+                {% endif %}
+                <td class="num">£{{ "{:,.2f}".format(acc.total_gbp) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        {% endfor %}
+      {% endfor %}
+    {% else %}
+      <div class="uk-tax-empty">No interest transactions recorded for this tax year.</div>
+    {% endif %}
+  </div>
+</div>

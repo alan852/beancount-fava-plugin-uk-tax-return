@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "beancount-fava-plugin-uk-tax-return"
+version = "0.1.0"
+description = "A Fava extension for UK Self Assessment tax return reporting and calculation"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [
+    { name = "Fava UK Tax Return Contributors" }
+]
+dependencies = [
+    "fava>=1.27",
+    "beancount>=3.0",
+    "beanquery>=0.2.0",
+    "requests>=2.28",
+    "pandas>=2.0"
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0"
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["fava_uk_tax_return*"]
+
+[tool.setuptools.package-data]
+fava_uk_tax_return = ["templates/*.html", "static/*.css"]

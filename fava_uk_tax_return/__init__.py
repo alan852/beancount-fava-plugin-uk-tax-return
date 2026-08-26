@@ -1,0 +1,99 @@
+import logging
+from typing import Any, Dict, List, Optional
+
+from fava.ext import FavaExtensionBase
+from flask import request
+
+from .config import TaxReturnConfig
+from .exchange_rates import default_rate_fetcher
+from .ledger_queries import LedgerQueryRunner
+from .tax_calculator import generate_tax_years
+
+logger = logging.getLogger(__name__)
+
+
+class UKTaxReturn(FavaExtensionBase):
+    """Fava extension for UK Self Assessment tax return reporting and calculation."""
+
+    report_title = "UK Tax Return"
+    has_js_module = False
+
+    def __init__(self, ledger: Any, config: Optional[Any] = None):
+        super().__init__(ledger, config)
+        self.tax_config = TaxReturnConfig(config)
+        self.rate_fetcher = default_rate_fetcher
+        if self.tax_config.title:
+            self.report_title = self.tax_config.title
+
+    def reload_config(self) -> None:
+        """Dynamically reload configuration from the latest Custom directives in the ledger."""
+        try:
+            custom_entries = getattr(self.ledger.all_entries_by_type, "Custom", None)
+            if custom_entries is None:
+                custom_entries = [e for e in self.ledger.all_entries if getattr(e, "type", None) == "fava-extension"]
+            for entry in custom_entries:
+                if getattr(entry, "type", None) == "fava-extension" and getattr(entry, "values", None):
+                    ext_name = entry.values[0].value
+                    if ext_name in ("fava_uk_tax_return", self.name, self.__class__.__name__):
+                        raw_config = entry.values[1].value if len(entry.values) > 1 else None
+                        self.tax_config = TaxReturnConfig(raw_config)
+                        if self.tax_config.title:
+                            self.report_title = self.tax_config.title
+                        break
+        except Exception as e:
+            logger.warning(f"Failed to dynamically reload extension config: {e}")
+
+    def after_load_file(self) -> None:
+        """Called by Fava whenever the ledger file is reloaded."""
+        super().after_load_file()
+        self.reload_config()
+
+    def before_request(self) -> None:
+        """Called by Fava before handling an HTTP request."""
+        super().before_request()
+        self.reload_config()
+
+    def get_users(self) -> List[str]:
+        """Returns the list of configured taxpayers."""
+        self.reload_config()
+        return self.tax_config.users or ["Default"]
+
+    def get_tax_years(self) -> List[str]:
+        """Returns the list of available tax years (e.g. 2022/23 up to current tax year)."""
+        self.reload_config()
+        years = generate_tax_years(self.tax_config.first_tax_year)
+        # Reverse so newest tax years appear first in dropdown
+        return list(reversed(years))
+
+    def get_selected_user(self) -> str:
+        """Retrieves user selected via URL parameter or defaults to the first user."""
+        users = self.get_users()
+        selected = request.args.get("user") if request else None
+        if selected and selected in users:
+            return selected
+        return users[0] if users else ""
+
+    def get_selected_tax_year(self) -> str:
+        """Retrieves tax year selected via URL parameter or defaults to the most recent tax year."""
+        tax_years = self.get_tax_years()
+        selected = request.args.get("tax_year") if request else None
+        if selected and selected in tax_years:
+            return selected
+        # If there are multiple years, default to previous completed tax year if available, else latest
+        if len(tax_years) >= 2:
+            return tax_years[1]
+        return tax_years[0] if tax_years else "2023/24"
+
+    def get_report_data(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> Dict[str, Any]:
+        """Runs ledger queries and generates complete breakdown and summary data for the selected user and tax year."""
+        user = user or self.get_selected_user()
+        tax_year = tax_year or self.get_selected_tax_year()
+
+        query_runner = LedgerQueryRunner(
+            entries=self.ledger.all_entries,
+            options_map=self.ledger.options,
+            queries=self.tax_config.queries,
+            payee_country_map=self.tax_config.payee_country_map,
+            rate_fetcher=self.rate_fetcher,
+        )
+        return query_runner.generate_report(tax_year=tax_year, user=user)

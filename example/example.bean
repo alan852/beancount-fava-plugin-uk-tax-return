@@ -1,0 +1,113 @@
+option "title" "Personal Finances & UK Tax Return"
+option "operating_currency" "GBP"
+option "operating_currency" "HKD"
+option "operating_currency" "USD"
+
+; ----------------------------------------------------------------------------
+; Fava Extension Configuration for UK Self Assessment Tax Return
+; ----------------------------------------------------------------------------
+2020-01-01 custom "fava-extension" "fava_uk_tax_return" "{
+    'users': ['Alice', 'Bob'],
+    'first_tax_year': '2022/23',
+    'account_prefixes': {
+        'salary': ['Income:Salary'],
+        'pension': ['Income:Pension'],
+        'benefit': ['Income:Benefit'],
+        'interest': ['Income:Interest'],
+        'paye': ['Expenses:Tax']
+    },
+    'narrations': {
+        'salary': ['Salary'],
+        'pension': ['Pension Contribution']
+    },
+    'payee_country_map': {
+        'Bank UK': 'United Kingdom',
+        'Broker UK': 'United Kingdom',
+        'Bank HK': 'Hong Kong',
+        'Bank US': 'United States'
+    }
+}"
+
+; ----------------------------------------------------------------------------
+; Account Definitions
+; ----------------------------------------------------------------------------
+2020-01-01 open Assets:Bank:UK:Current                 GBP
+2020-01-01 open Assets:Bank:UK:Broker                  GBP
+2020-01-01 open Assets:Bank:HK:Savings                 HKD
+
+2020-01-01 open Income:Pension:Alice                   GBP
+2020-01-01 open Income:Pension:Bob                     GBP
+2020-01-01 open Income:Salary:Alice                    GBP
+2020-01-01 open Income:Benefit:Alice                   GBP
+2020-01-01 open Income:Salary:Bob                      GBP
+2020-01-01 open Income:Benefit:Bob                     GBP
+
+2020-01-01 open Income:Interest:Alice:BankUK           GBP
+2020-01-01 open Income:Interest:Alice:BrokerUK         GBP
+2020-01-01 open Income:Interest:Alice:BankHK           HKD
+2020-01-01 open Income:Interest:Bob:BankUK             GBP
+
+2020-01-01 open Expenses:Tax:UK:Income:Alice           GBP
+2020-01-01 open Expenses:Tax:UK:Income:Bob             GBP
+2020-01-01 open Expenses:Benefits:Healthcare:Alice     GBP
+2020-01-01 open Expenses:Benefits:Healthcare:Bob       GBP
+
+; ----------------------------------------------------------------------------
+; Sample Transactions: 2023/24 Tax Year (2023-04-06 to 2024-04-05)
+; ----------------------------------------------------------------------------
+
+; Alice Monthly Salaries (Acme Corp)
+2023-04-28 * "Acme Corp" "Salary"
+  Income:Salary:Alice                     -5000.00 GBP
+  Income:Pension:Alice                      500.00 GBP
+  Expenses:Tax:UK:Income:Alice              750.00 GBP
+  Assets:Bank:UK:Current                   3750.00 GBP
+
+2023-04-28 * "Acme Corp" "Salary"
+  Income:Benefit:Alice                    -150.00 GBP
+  Expenses:Benefits:Healthcare:Alice        150.00 GBP
+
+2023-05-28 * "Acme Corp" "Salary"
+  Income:Salary:Alice                     -5000.00 GBP
+  Income:Pension:Alice                      500.00 GBP
+  Expenses:Tax:UK:Income:Alice              750.00 GBP
+  Assets:Bank:UK:Current                   3750.00 GBP
+
+2023-05-28 * "Acme Corp" "Salary"
+  Income:Benefit:Alice                    -150.00 GBP
+  Expenses:Benefits:Healthcare:Alice        150.00 GBP
+
+2023-06-28 * "Acme Corp" "Salary"
+  Income:Salary:Alice                     -5000.00 GBP
+  Income:Pension:Alice                      500.00 GBP
+  Expenses:Tax:UK:Income:Alice              750.00 GBP
+  Assets:Bank:UK:Current                   3750.00 GBP
+
+2023-06-28 * "Acme Corp" "Salary"
+  Income:Benefit:Alice                    -150.00 GBP
+  Expenses:Benefits:Healthcare:Alice        150.00 GBP
+
+; Bob Monthly Salary (Global Tech)
+2023-05-25 * "Global Tech" "Salary"
+  Income:Salary:Bob                       -4200.00 GBP
+  Income:Pension:Bob                        350.00 GBP
+  Expenses:Tax:UK:Income:Bob                550.00 GBP
+  Assets:Bank:UK:Current                   3300.00 GBP
+
+; UK Interest Income
+2023-05-01 * "Bank UK" "Monthly Interest"
+  Income:Interest:Alice:BankUK              -45.00 GBP
+  Assets:Bank:UK:Current                     45.00 GBP
+
+2023-06-01 * "Broker UK" "Monthly Interest"
+  Income:Interest:Alice:BrokerUK            -80.00 GBP
+  Assets:Bank:UK:Broker                      80.00 GBP
+
+; Foreign Interest Income (Hong Kong Dollars)
+2023-05-01 * "Bank HK" "Monthly Interest"
+  Income:Interest:Alice:BankHK            -3500.00 HKD
+  Assets:Bank:HK:Savings                   3500.00 HKD
+
+2023-06-01 * "Bank HK" "Monthly Interest"
+  Income:Interest:Alice:BankHK            -3800.00 HKD
+  Assets:Bank:HK:Savings                   3800.00 HKD
