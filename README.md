@@ -67,13 +67,40 @@ Enable the extension in your Beancount ledger using the `custom "fava-extension"
     'exclude_payees': {
         'paye': ['ExcludedPayee']
     },
+    ; Optional: payee_country_map is only needed if country metadata is not specified on accounts
     'payee_country_map': {
-        'Bank of UK': 'United Kingdom',
-        'Bank of HK': 'Hong Kong',
         'Bank of US': 'United States'
     }
 }"
 ```
+
+### Automatic Country Resolution via Beancount Metadata
+
+You do **not** need to maintain `payee_country_map` in the configuration if your Beancount accounts or transactions include `country` metadata:
+
+1. **Account Metadata on `open` Directives (Recommended)**:
+   Add `country: "Country Name"` metadata to your asset or income accounts. When an interest transaction posts to that account, the plugin automatically resolves the country:
+   ```beancount
+   2020-01-01 open Assets:Bank:HK:Savings                 HKD
+     country: "Hong Kong"
+
+   2020-01-01 open Assets:Bank:UK:Current                 GBP
+     country: "United Kingdom"
+   ```
+2. **Transaction or Posting Metadata**:
+   You can also specify `country: "..."` on individual transactions or postings:
+   ```beancount
+   2023-05-01 * "Bank HK" "Monthly Interest"
+     country: "Hong Kong"
+     Income:Interest:Alice:BankHK            -3500.00 HKD
+     Assets:Bank:Savings                      3500.00 HKD
+   ```
+3. **Resolution Precedence**:
+   - Transaction / posting metadata (`country: "..."`)
+   - Income account metadata (`open Income:Interest:...`)
+   - Counterpart asset account metadata (`open Assets:Bank:...`)
+   - Config `payee_country_map` (fallback)
+   - Default: `"United Kingdom"`
 
 ### Configuration Options
 
@@ -87,7 +114,7 @@ Enable the extension in your Beancount ledger using the `custom "fava-extension"
 | `exclude_narrations` | `dict` | `{}` | Optional map of categories to excluded narration strings or lists of narrations. |
 | `payees` | `dict` | `{}` | Optional map of categories to included payee strings or lists of payees. |
 | `exclude_payees` | `dict` | `{}` | Optional map of categories to excluded payee strings or lists of payees. |
-| `payee_country_map` | `dict` | `{}` | Maps bank / payee names to countries for classifying UK vs Foreign interest. |
+| `payee_country_map` | `dict` | `{}` | Optional fallback map of bank / payee names to countries for classifying UK vs Foreign interest. |
 | `queries` | `dict` | *Built-in BQL queries* | Optional raw BQL query templates for overriding standard query logic. |
 
 You can also configure options per category using sub-dictionaries:

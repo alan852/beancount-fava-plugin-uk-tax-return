@@ -212,10 +212,9 @@ def build_default_queries(
             f"group by date, payee"
         ),
         "interest_query": (
-            f"select date_trunc('month', date) as date, payee, abs(sum(position)) as amount "
+            f"select date, payee, account, other_accounts, any_meta('country') as meta_country, abs(position) as amount "
             f"where {interest_where} "
-            f"and date >= {{start_year}}-04-06 and date <= {{end_year}}-04-05 "
-            f"group by date_trunc('month', date), payee"
+            f"and date >= {{start_year}}-04-06 and date <= {{end_year}}-04-05"
         ),
         "paye_query": (
             f"select date_trunc('month', date) as date, payee, sum(position) as amount "

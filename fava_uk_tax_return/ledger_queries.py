@@ -32,8 +32,16 @@ class LedgerQueryRunner:
         self.payee_country_map = payee_country_map or {}
         self.rate_fetcher = rate_fetcher or default_rate_fetcher
 
+        # Build account -> country mapping from Open directives
+        self.account_country_map: Dict[str, str] = {}
+        for entry in (self.entries or []):
+            if hasattr(entry, "account") and hasattr(entry, "meta") and isinstance(entry.meta, dict):
+                country = entry.meta.get("country")
+                if country and getattr(entry, "account", None):
+                    self.account_country_map[entry.account] = str(country).strip()
+
     def _extract_positions(self, columns: List[str], rows: List[Tuple], suffix: str = "") -> List[Dict[str, Any]]:
-        """Parses query result rows into normalized dicts with date, payee, amount, currency."""
+        """Parses query result rows into normalized dicts with date, payee, amount, currency, account, etc."""
         results: List[Dict[str, Any]] = []
         if not rows:
             return results
@@ -41,11 +49,27 @@ class LedgerQueryRunner:
         date_idx = columns.index("date") if "date" in columns else 0
         payee_idx = columns.index("payee") if "payee" in columns else 1
         amount_idx = columns.index("amount") if "amount" in columns else 2
+        account_idx = columns.index("account") if "account" in columns else None
+        other_accounts_idx = columns.index("other_accounts") if "other_accounts" in columns else None
+        meta_country_idx = columns.index("meta_country") if "meta_country" in columns else (
+            columns.index("country") if "country" in columns else None
+        )
 
         for r in rows:
             row_date = r[date_idx]
             row_payee = r[payee_idx] or ""
             row_amt = r[amount_idx]
+            row_account = r[account_idx] if account_idx is not None else None
+            row_other_accounts = r[other_accounts_idx] if other_accounts_idx is not None else None
+            row_meta_country = r[meta_country_idx] if meta_country_idx is not None else None
+
+            base_dict = {
+                "date": row_date,
+                "payee": row_payee,
+                "account": row_account,
+                "other_accounts": row_other_accounts,
+                "meta_country": row_meta_country,
+            }
 
             # Handle Inventory object
             if hasattr(row_amt, "get_positions"):
@@ -53,38 +77,40 @@ class LedgerQueryRunner:
                 if positions:
                     for pos in positions:
                         results.append({
-                            "date": row_date,
-                            "payee": row_payee,
+                            **base_dict,
                             f"amount{suffix}": pos.units.number,
                             f"currency{suffix}": pos.units.currency,
                         })
                 else:
                     results.append({
-                        "date": row_date,
-                        "payee": row_payee,
+                        **base_dict,
                         f"amount{suffix}": Decimal(0),
                         f"currency{suffix}": "GBP",
                     })
+            # Handle Position object from beanquery
+            elif hasattr(row_amt, "units") and hasattr(row_amt.units, "number") and hasattr(row_amt.units, "currency"):
+                results.append({
+                    **base_dict,
+                    f"amount{suffix}": row_amt.units.number,
+                    f"currency{suffix}": row_amt.units.currency,
+                })
             # Handle Amount object
             elif hasattr(row_amt, "number") and hasattr(row_amt, "currency"):
                 results.append({
-                    "date": row_date,
-                    "payee": row_payee,
+                    **base_dict,
                     f"amount{suffix}": row_amt.number,
                     f"currency{suffix}": row_amt.currency,
                 })
             # Handle direct number
             elif isinstance(row_amt, (Decimal, int, float)):
                 results.append({
-                    "date": row_date,
-                    "payee": row_payee,
+                    **base_dict,
                     f"amount{suffix}": Decimal(str(row_amt)),
                     f"currency{suffix}": "GBP",
                 })
             else:
                 results.append({
-                    "date": row_date,
-                    "payee": row_payee,
+                    **base_dict,
                     f"amount{suffix}": Decimal(0),
                     f"currency{suffix}": "GBP",
                 })
@@ -146,6 +172,38 @@ class LedgerQueryRunner:
         employments["taxable_income"] = employments["salary_gbp"] - employments["pension_gbp"]
         return employments
 
+    def _resolve_country(self, row: Any) -> str:
+        """
+        Determines the country for an interest record with the following precedence:
+        1. Transaction / posting level metadata ('meta_country')
+        2. Income / interest account metadata (from Open directive)
+        3. Counterpart / asset account metadata (from Open directive)
+        4. Config 'payee_country_map'
+        5. Default fallback to 'United Kingdom'
+        """
+        meta_c = row.get("meta_country") if hasattr(row, "get") else None
+        if meta_c and not pd.isna(meta_c):
+            return str(meta_c).strip()
+
+        acc = row.get("account") if hasattr(row, "get") else None
+        if acc and acc in self.account_country_map:
+            return self.account_country_map[acc]
+
+        other_accs = row.get("other_accounts") if hasattr(row, "get") else None
+        if other_accs:
+            if isinstance(other_accs, (list, tuple, set)):
+                for o_acc in other_accs:
+                    if o_acc in self.account_country_map:
+                        return self.account_country_map[o_acc]
+            elif isinstance(other_accs, str) and other_accs in self.account_country_map:
+                return self.account_country_map[other_accs]
+
+        payee = row.get("payee") if hasattr(row, "get") else None
+        if payee and payee in self.payee_country_map:
+            return self.payee_country_map[payee]
+
+        return "United Kingdom"
+
     def _enrich_interests(self, interests: pd.DataFrame) -> pd.DataFrame:
         """Assigns country and converts interest amounts to GBP."""
         if interests.empty:
@@ -172,7 +230,7 @@ class LedgerQueryRunner:
             axis=1,
         )
         interests["country"] = interests.apply(
-            lambda r: self.payee_country_map.get(r["payee"], "United Kingdom"),
+            self._resolve_country,
             axis=1,
         )
         return interests
@@ -281,14 +339,18 @@ class LedgerQueryRunner:
                         "accounts": {},
                     }
                 records = []
-                for _, row in df.sort_values("date").iterrows():
-                    d_str = row["date"].strftime("%Y-%m") if hasattr(row["date"], "strftime") else str(row["date"])
+                df_sorted = df.copy()
+                df_sorted["month_str"] = df_sorted["date"].apply(
+                    lambda d: d.strftime("%Y-%m") if hasattr(d, "strftime") else str(d)[:7]
+                )
+                for month_str, m_df in df_sorted.groupby("month_str", sort=True):
+                    avg_rate = float(m_df["exchange_rate"].iloc[0])
                     records.append({
-                        "date": d_str,
-                        "amount_orig": float(row["amount_interest"]),
-                        "currency": str(row["currency_interest"]),
-                        "exchange_rate": float(row["exchange_rate"]),
-                        "amount_gbp": float(row["interest_gbp"]),
+                        "date": month_str,
+                        "amount_orig": float(m_df["amount_interest"].sum()),
+                        "currency": str(currency),
+                        "exchange_rate": avg_rate,
+                        "amount_gbp": float(m_df["interest_gbp"].sum()),
                     })
                 interest_breakdowns[country]["accounts"][f"{payee} ({currency})"] = {
                     "records": records,

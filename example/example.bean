@@ -20,20 +20,21 @@ option "operating_currency" "USD"
         'salary': ['Salary'],
         'pension': ['Pension Contribution']
     },
+    ; payee_country_map is optional when account open directives have 'country' metadata
     'payee_country_map': {
-        'Bank UK': 'United Kingdom',
-        'Broker UK': 'United Kingdom',
-        'Bank HK': 'Hong Kong',
         'Bank US': 'United States'
     }
 }"
 
 ; ----------------------------------------------------------------------------
-; Account Definitions
+; Account Definitions (with country metadata for automatic tax classification)
 ; ----------------------------------------------------------------------------
 2020-01-01 open Assets:Bank:UK:Current                 GBP
+  country: "United Kingdom"
 2020-01-01 open Assets:Bank:UK:Broker                  GBP
+  country: "United Kingdom"
 2020-01-01 open Assets:Bank:HK:Savings                 HKD
+  country: "Hong Kong"
 
 2020-01-01 open Income:Pension:Alice                   GBP
 2020-01-01 open Income:Pension:Bob                     GBP
