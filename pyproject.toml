@@ -3,7 +3,7 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "beancount-fava-plugin-uk-tax-return"
+name = "fava-uk-tax-return"
 version = "0.1.0"
 description = "A Fava extension for UK Self Assessment tax return reporting and calculation"
 readme = "README.md"

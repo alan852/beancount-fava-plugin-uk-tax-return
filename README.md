@@ -28,13 +28,19 @@ A native [Fava](https://github.com/beancount/fava) extension for calculating, br
 
 ## Installation
 
-Install the package into the same Python environment where Fava is installed:
+Install the package via pip:
+
+```bash
+pip install fava-uk-tax-return
+```
+
+Or from source:
 
 ```bash
 pip install .
 ```
 
-Or for development (editable mode):
+For development (editable mode):
 
 ```bash
 pip install -e ".[dev]"
