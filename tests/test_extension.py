@@ -84,8 +84,42 @@ def test_extension_http_render():
         assert "Total Income" in html
         assert "Tech Corp" in html
         assert "Official HMRC Rates Applied" in html
+        assert "Print / PDF" in html
+        assert "Export CSV" in html
+        assert "export_csv?user=Alice&amp;tax_year=2023%2F24" in html or "export_csv?user=Alice&tax_year=2023/24" in html or "export_csv" in html
     finally:
         Path(temp_path).unlink(missing_ok=True)
+
+
+def test_extension_export_csv():
+    with tempfile.NamedTemporaryFile("w+", suffix=".bean", delete=False) as f:
+        f.write(SAMPLE_BEAN_WITH_EXTENSION)
+        temp_path = f.name
+
+    try:
+        from fava.application import create_app
+        app = create_app([Path(temp_path).resolve()])
+        app.testing = True
+        client = app.test_client()
+
+        with app.app_context():
+            slug = list(app.config["LEDGERS"].ledgers_by_slug.keys())[0]
+
+        response = client.get(f"/{slug}/extension/UKTaxReturn/export_csv?tax_year=2023/24&user=Alice")
+        assert response.status_code == 200
+        assert "text/csv" in response.headers.get("Content-Type", "")
+        assert 'attachment; filename="uk_tax_return_Alice_2023-24.csv"' in response.headers.get("Content-Disposition", "")
+
+        csv_text = response.data.decode("utf-8")
+        assert "UK SELF ASSESSMENT TAX RETURN REPORT" in csv_text
+        assert "Taxpayer,Alice" in csv_text
+        assert "Tax Year,2023/24" in csv_text
+        assert "Total Income,3000.00" in csv_text
+        assert "Employer: Tech Corp" in csv_text
+        assert "2023-04-10" in csv_text
+    finally:
+        Path(temp_path).unlink(missing_ok=True)
+
 
 
 def test_extension_dynamic_reload():

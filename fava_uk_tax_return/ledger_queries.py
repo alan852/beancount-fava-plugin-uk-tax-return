@@ -1,4 +1,6 @@
+import csv
 import datetime
+import io
 import logging
 from decimal import Decimal
 from typing import Any, Dict, List, Optional, Tuple
@@ -370,3 +372,138 @@ class LedgerQueryRunner:
             "has_interests": not interests_df.empty,
             "has_paye": not paye_df.empty,
         }
+
+
+def generate_tax_report_csv(report: Dict[str, Any]) -> str:
+    """Generates a structured, clean CSV export of the UK Tax Return report."""
+    output = io.StringIO()
+    writer = csv.writer(output)
+
+    user = report.get("user", "")
+    tax_year = report.get("tax_year", "")
+    summary = report.get("summary", {})
+    metrics = summary.get("summary_metrics", {})
+
+    # Section 1: Header / Metadata
+    writer.writerow(["UK SELF ASSESSMENT TAX RETURN REPORT"])
+    writer.writerow(["Taxpayer", user])
+    writer.writerow(["Tax Year", tax_year])
+    writer.writerow(["Generated Date", datetime.date.today().isoformat()])
+    writer.writerow([])
+
+    # Section 2: Executive Summary & KPI Metrics
+    writer.writerow(["EXECUTIVE SUMMARY & KEY METRICS"])
+    writer.writerow(["Metric", "Amount (£)", "Notes"])
+    writer.writerow(["Total Income", f"{metrics.get('total_income', 0.0):.2f}", "Salaries + Benefits + Interest"])
+    writer.writerow(["Personal Allowance", f"{metrics.get('personal_allowance', 0.0):.2f}", "Tax-free allowance"])
+    writer.writerow(["Total Taxable Income", f"{metrics.get('taxable_income', 0.0):.2f}", "Income above allowance"])
+    writer.writerow(["Total Tax Calculated", f"{metrics.get('total_tax_calculated', 0.0):.2f}", "Income tax liability"])
+    writer.writerow(["PAYE Tax Deducted", f"{metrics.get('paye_deducted', 0.0):.2f}", "Tax paid at source"])
+    net_tax_due = metrics.get("net_tax_due", 0.0)
+    if net_tax_due >= 0:
+        writer.writerow(["Net Tax Due (Payable)", f"{net_tax_due:.2f}", "Amount payable to HMRC"])
+    else:
+        writer.writerow(["Net Tax Refund Due", f"{abs(net_tax_due):.2f}", "Repayment due from HMRC"])
+    writer.writerow([])
+
+    # Section 3: Income Breakdown
+    writer.writerow(["INCOME BREAKDOWN"])
+    writer.writerow(["Description", "Amount (£)"])
+    for key, row in summary.get("income", {}).items():
+        writer.writerow([row.get("title", key), f"{row.get('amount', 0.0):.2f}"])
+    writer.writerow([])
+
+    # Section 4: Income Tax Calculation
+    writer.writerow(["INCOME TAX CALCULATION"])
+    writer.writerow(["Band / Description", "Band Amount (£)", "Rate (%)", "Tax Amount (£)"])
+    for key, row in summary.get("calculation", {}).items():
+        sup1 = f"{row['sup1']:.2f}" if "sup1" in row else "-"
+        sup2 = f"{row['sup2']}%" if "sup2" in row else "-"
+        writer.writerow([row.get("title", key), sup1, sup2, f"{row.get('amount', 0.0):.2f}"])
+    writer.writerow([])
+
+    # Section 5: Tax Deductions & Final Assessment
+    writer.writerow(["TAX DEDUCTIONS & FINAL ASSESSMENT"])
+    writer.writerow(["Description", "Amount (£)"])
+    for key, row in summary.get("tax_deducted", {}).items():
+        writer.writerow([row.get("title", key), f"{row.get('amount', 0.0):.2f}"])
+    writer.writerow([])
+
+    # Section 6: Salary and Benefits Breakdown
+    writer.writerow(["SALARY AND BENEFITS BREAKDOWN"])
+    employer_breakdowns = report.get("employer_breakdowns", {})
+    if employer_breakdowns:
+        for employer, emp in employer_breakdowns.items():
+            writer.writerow([f"Employer: {employer}"])
+            writer.writerow([
+                "Date",
+                "Gross Salary (Orig)",
+                "Gross Salary (£)",
+                "Pension Relief (Orig)",
+                "Pension Relief (£)",
+                "Benefits (Orig)",
+                "Benefits (£)",
+                "Taxable Income (£)",
+            ])
+            for rec in emp.get("records", []):
+                writer.writerow([
+                    rec.get("date", ""),
+                    rec.get("salary_orig", ""),
+                    f"{rec.get('salary_gbp', 0.0):.2f}",
+                    rec.get("pension_orig", ""),
+                    f"{rec.get('pension_gbp', 0.0):.2f}",
+                    rec.get("benefit_orig", ""),
+                    f"{rec.get('benefit_gbp', 0.0):.2f}",
+                    f"{rec.get('taxable_income', 0.0):.2f}",
+                ])
+            writer.writerow([
+                f"Total for {employer}",
+                "-",
+                f"{emp.get('total_salaries', 0.0):.2f}",
+                "-",
+                f"{emp.get('total_pensions', 0.0):.2f}",
+                "-",
+                f"{emp.get('total_benefits', 0.0):.2f}",
+                f"{emp.get('total_taxable_income', 0.0):.2f}",
+            ])
+            writer.writerow([])
+    else:
+        writer.writerow(["No employment salary or benefit transactions recorded for this tax year."])
+        writer.writerow([])
+
+    # Section 7: Interest and Savings Breakdown
+    writer.writerow(["INTEREST AND SAVINGS BREAKDOWN"])
+    interest_breakdowns = report.get("interest_breakdowns", {})
+    if interest_breakdowns:
+        for country, cdata in interest_breakdowns.items():
+            writer.writerow([f"Country: {country}", f"Country Total (£): {cdata.get('country_total_gbp', 0.0):.2f}"])
+            for acc_name, acc in cdata.get("accounts", {}).items():
+                writer.writerow([f"Account: {acc_name}"])
+                writer.writerow([
+                    "Month",
+                    f"Interest ({acc.get('currency', '')})",
+                    "HMRC Rate",
+                    "Interest in GBP (£)",
+                ])
+                for rec in acc.get("records", []):
+                    rate_str = f"{rec.get('exchange_rate', 1.0):.4f}" if acc.get("is_foreign") else "-"
+                    writer.writerow([
+                        rec.get("date", ""),
+                        f"{rec.get('amount_orig', 0.0):.2f}",
+                        rate_str,
+                        f"{rec.get('amount_gbp', 0.0):.2f}",
+                    ])
+                acc_rate_str = "-"
+                writer.writerow([
+                    f"Total for {acc_name}",
+                    f"{acc.get('total_orig', 0.0):.2f}",
+                    acc_rate_str,
+                    f"{acc.get('total_gbp', 0.0):.2f}",
+                ])
+                writer.writerow([])
+    else:
+        writer.writerow(["No interest transactions recorded for this tax year."])
+        writer.writerow([])
+
+    return output.getvalue()
+

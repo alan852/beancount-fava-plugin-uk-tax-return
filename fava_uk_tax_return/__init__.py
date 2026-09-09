@@ -1,12 +1,13 @@
 import logging
+import urllib.parse
 from typing import Any, Dict, List, Optional
 
-from fava.ext import FavaExtensionBase
-from flask import request
+from fava.ext import FavaExtensionBase, extension_endpoint
+from flask import Response, request
 
 from .config import TaxReturnConfig
 from .exchange_rates import default_rate_fetcher
-from .ledger_queries import LedgerQueryRunner
+from .ledger_queries import LedgerQueryRunner, generate_tax_report_csv
 from .tax_calculator import generate_tax_years
 
 logger = logging.getLogger(__name__)
@@ -97,3 +98,33 @@ class UKTaxReturn(FavaExtensionBase):
             rate_fetcher=self.rate_fetcher,
         )
         return query_runner.generate_report(tax_year=tax_year, user=user)
+
+    def get_export_csv_url(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> str:
+        """Returns relative URL to download CSV export for user and tax year."""
+        u = user or self.get_selected_user()
+        ty = tax_year or self.get_selected_tax_year()
+        return f"export_csv?user={urllib.parse.quote(u)}&tax_year={urllib.parse.quote(ty)}"
+
+    @extension_endpoint("export_csv")
+    def export_csv(self) -> Response:
+        """Endpoint to export UK Tax Return report as a CSV attachment."""
+        self.reload_config()
+        user = self.get_selected_user()
+        tax_year = self.get_selected_tax_year()
+
+        report_data = self.get_report_data(user=user, tax_year=tax_year)
+        csv_content = generate_tax_report_csv(report_data)
+
+        safe_user = user.replace(" ", "_")
+        safe_year = tax_year.replace("/", "-")
+        filename = f"uk_tax_return_{safe_user}_{safe_year}.csv"
+
+        return Response(
+            csv_content,
+            mimetype="text/csv",
+            headers={
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "Content-Type": "text/csv; charset=utf-8",
+            },
+        )
+

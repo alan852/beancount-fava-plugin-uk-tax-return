@@ -206,7 +206,239 @@
       border: 1px dashed var(--border, #ccc);
       border-radius: 6px;
     }
+    .uk-tax-toolbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+    .uk-tax-export-buttons {
+      display: flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+    .uk-tax-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.65rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+      border-radius: 4px;
+      cursor: pointer;
+      text-decoration: none;
+      line-height: 1.2;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+      font-family: inherit;
+    }
+    .uk-tax-btn-icon {
+      flex-shrink: 0;
+    }
+    .uk-tax-btn-print {
+      background: var(--background, #fff);
+      color: var(--text-color, #333);
+      border: 1px solid var(--border, #ccc);
+    }
+    .uk-tax-btn-print:hover {
+      background: var(--background-darkest, #e6e6e6);
+      border-color: var(--text-color-lighter, #999);
+    }
+    .uk-tax-btn-csv {
+      background: var(--link-color, #0065a3);
+      color: #fff;
+      border: 1px solid var(--link-color, #0065a3);
+    }
+    .uk-tax-btn-csv:hover {
+      opacity: 0.9;
+      color: #fff;
+    }
+    .uk-tax-print-header {
+      display: none;
+    }
+
+    @media print {
+      /* Hide Fava Navigation and Web UI Chrome */
+      header,
+      aside,
+      .aside-buttons,
+      .header-actions,
+      .fava-icon,
+      .uk-tax-toolbar,
+      .uk-tax-badge-link {
+        display: none !important;
+      }
+
+      body {
+        background: #fff !important;
+        color: #000 !important;
+        font-size: 10pt !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .uk-tax-return-container {
+        margin: 0 !important;
+        padding: 0 !important;
+        color: #000 !important;
+      }
+
+      /* Print Header */
+      .uk-tax-print-header {
+        display: block !important;
+        margin-bottom: 1.25rem;
+        padding-bottom: 0.75rem;
+        border-bottom: 2pt solid #111;
+      }
+      .uk-tax-print-title-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+      }
+      .uk-tax-print-title {
+        font-size: 16pt;
+        font-weight: 700;
+        margin: 0;
+        color: #000;
+      }
+      .uk-tax-print-badge {
+        font-size: 11pt;
+        font-weight: 600;
+        color: #333;
+      }
+      .uk-tax-print-meta {
+        display: flex;
+        gap: 2rem;
+        margin-top: 0.5rem;
+        font-size: 9pt;
+        color: #333;
+      }
+
+      /* Reset Sticky Header */
+      .uk-tax-sticky-header {
+        position: static !important;
+        margin: 0 0 1rem 0 !important;
+        padding: 0 !important;
+        border: none !important;
+        box-shadow: none !important;
+        background: transparent !important;
+      }
+
+      /* KPI Cards in Print */
+      .uk-tax-cards-grid {
+        display: grid !important;
+        grid-template-columns: repeat(3, 1fr) !important;
+        gap: 0.5rem !important;
+        margin-bottom: 1.25rem !important;
+        page-break-inside: avoid;
+        break-inside: avoid;
+      }
+      .uk-tax-card {
+        border: 1pt solid #bbb !important;
+        background: #fcfcfc !important;
+        padding: 0.5rem 0.65rem !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .uk-tax-card-accent {
+        border-left: 3pt solid #0065a3 !important;
+      }
+      .uk-tax-card-payable {
+        border-left: 3pt solid #b91c1c !important;
+      }
+      .uk-tax-card-refund {
+        border-left: 3pt solid #15803d !important;
+      }
+      .uk-tax-card-title {
+        color: #444 !important;
+        font-size: 7.5pt !important;
+      }
+      .uk-tax-card-value {
+        color: #000 !important;
+        font-size: 11pt !important;
+      }
+      .uk-tax-card-footer {
+        color: #666 !important;
+        font-size: 7pt !important;
+      }
+
+      /* Sections & Titles */
+      .uk-tax-section {
+        margin-bottom: 1.5rem !important;
+        break-inside: auto;
+      }
+      .uk-tax-section-title {
+        font-size: 12pt !important;
+        margin: 1.25rem 0 0.5rem !important;
+        padding-bottom: 0.25rem !important;
+        border-bottom: 1.5pt solid #333 !important;
+        color: #000 !important;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+      .uk-tax-subheading {
+        font-size: 10pt !important;
+        margin: 0.85rem 0 0.35rem !important;
+        color: #000 !important;
+        break-after: avoid;
+        page-break-after: avoid;
+      }
+
+      /* Tables in Print */
+      .uk-tax-table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        margin: 0.35rem 0 0.85rem !important;
+        font-size: 8pt !important;
+        background: #fff !important;
+      }
+      .uk-tax-table thead {
+        display: table-header-group;
+      }
+      .uk-tax-table th {
+        background-color: #f0f0f0 !important;
+        color: #000 !important;
+        border: 1pt solid #ccc !important;
+        padding: 0.35rem 0.5rem !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .uk-tax-table td {
+        border: 1pt solid #ddd !important;
+        padding: 0.3rem 0.5rem !important;
+        color: #000 !important;
+      }
+      .uk-tax-table tr {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .uk-tax-table tr.highlight-row {
+        background-color: #f2f2f2 !important;
+        font-weight: bold;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .uk-tax-table tbody tr:nth-child(even) {
+        background-color: #fafafa !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
   </style>
+
+  <!-- Print-only Report Header (Visible when printing / saving as PDF) -->
+  <div class="uk-tax-print-header">
+    <div class="uk-tax-print-title-row">
+      <h1 class="uk-tax-print-title">UK Self Assessment Tax Return Report</h1>
+      <span class="uk-tax-print-badge">Tax Year {{ tax_year }}</span>
+    </div>
+    <div class="uk-tax-print-meta">
+      <div><strong>Taxpayer:</strong> {{ user }}</div>
+      <div><strong>Tax Year:</strong> {{ tax_year }}</div>
+      <div><strong>Status:</strong> Assessment Calculation Breakdown</div>
+    </div>
+  </div>
 
   <!-- Sticky Header: Filter Toolbar & KPI Summary Cards -->
   <div class="uk-tax-sticky-header">
@@ -236,10 +468,28 @@
         {% endif %}
       </div>
 
-      <div>
+      <div class="uk-tax-toolbar-actions">
         <a href="https://www.trade-tariff.service.gov.uk/exchange_rates" target="_blank" rel="noopener noreferrer" class="uk-tax-badge uk-tax-badge-link" title="Open official HMRC monthly exchange rates in a new tab">
           <span>✓</span> Official HMRC Rates Applied <span class="uk-tax-ext-icon">↗</span>
         </a>
+        <div class="uk-tax-export-buttons">
+          <button type="button" class="uk-tax-btn uk-tax-btn-print" onclick="window.print()" title="Print report or save as PDF">
+            <svg class="uk-tax-btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="6 9 6 2 18 2 18 9"></polyline>
+              <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path>
+              <rect x="6" y="14" width="12" height="8"></rect>
+            </svg>
+            <span>Print / PDF</span>
+          </button>
+          <a href="{{ extension.get_export_csv_url(user, tax_year) }}" class="uk-tax-btn uk-tax-btn-csv" title="Download report as CSV spreadsheet">
+            <svg class="uk-tax-btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+              <polyline points="7 10 12 15 17 10"></polyline>
+              <line x1="12" y1="15" x2="12" y2="3"></line>
+            </svg>
+            <span>Export CSV</span>
+          </a>
+        </div>
       </div>
     </form>
 
