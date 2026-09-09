@@ -20,6 +20,17 @@ option "operating_currency" "USD"
         'salary': ['Salary'],
         'pension': ['Pension Contribution']
     },
+    ; Optional Marriage Allowance with tax year scoping
+    'marriage_allowance': {
+        'Alice': {
+            'role': 'recipient',
+            'years': ['2023/24']
+        },
+        'Bob': {
+            'role': 'transferor',
+            'years': ['2023/24']
+        }
+    },
     ; payee_country_map is optional when account open directives have 'country' metadata
     'payee_country_map': {
         'Bank US': 'United States'
