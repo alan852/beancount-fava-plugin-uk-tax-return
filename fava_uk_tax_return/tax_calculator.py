@@ -41,23 +41,54 @@ def generate_tax_years(first_tax_year_str: str) -> List[str]:
     return years
 
 
-def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str, Any]:
+def get_marriage_allowance_values(tax_year_str: Optional[str] = None) -> Tuple[float, float]:
+    """
+    Returns (transfer_amount, tax_reduction) for Marriage Allowance in the given tax year.
+    For tax years 2021/22 and later: (£1,260.00, £252.00).
+    For 2020/21 or earlier: (£1,250.00, £250.00).
+    """
+    if tax_year_str:
+        try:
+            start_year, _ = parse_tax_year(tax_year_str)
+            if start_year <= 2020:
+                return (1250.0, 250.0)
+        except Exception:
+            pass
+    return (1260.0, 252.0)
+
+
+def calculate_income_tax(
+    total_income: float,
+    total_interest: float,
+    marriage_allowance: Optional[str] = None,
+    tax_year: Optional[str] = None,
+) -> Dict[str, Any]:
     """
     Calculates UK Self Assessment Income Tax breakdown according to standard HMRC rules.
     - Total Income & Interest
     - Savings Allowance / Starting Rate for Savings
-    - Personal Allowance (£12,570)
-    - Basic Rate (20% on £12,570 to £50,270)
-    - Higher Rate (40% on £50,270 to £125,140)
+    - Personal Allowance (£12,570 or adjusted if Marriage Allowance transferor)
+    - Basic Rate (20% on £37,700 band)
+    - Higher Rate (40% on band up to £125,140)
     - Additional Rate (45% on > £125,140)
+    - Marriage Allowance tax relief deduction (if recipient)
     """
     remaining_income = float(total_income)
     interest = float(total_interest)
 
+    norm_ma = (marriage_allowance or "").strip().lower()
+    transfer_amount, max_relief = get_marriage_allowance_values(tax_year)
+
+    if norm_ma == "transferor":
+        standard_personal_allowance = 12570.0 - transfer_amount
+    else:
+        standard_personal_allowance = 12570.0
+
     # Determine standard income tax band
-    if remaining_income <= 50270:
+    basic_threshold = standard_personal_allowance + 37700.0
+    if remaining_income <= basic_threshold:
         income_tax_band = "basic_rate"
-    elif remaining_income <= 125140:
+    elif remaining_income <= 125140.0:
         income_tax_band = "higher_rate"
     else:
         income_tax_band = "additional_rate"
@@ -70,10 +101,11 @@ def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str
     else:
         savings_allowance = 0.0
 
-    # Starting rate for savings if non-savings income is below £17,570
+    # Starting rate for savings if non-savings income is below allowance + 5000
     non_savings_income = remaining_income - interest
-    if non_savings_income < 17570:
-        starting_rate_savings = 5000.0 - max((non_savings_income - 12570.0), 0.0)
+    savings_limit = standard_personal_allowance + 5000.0
+    if non_savings_income < savings_limit:
+        starting_rate_savings = 5000.0 - max((non_savings_income - standard_personal_allowance), 0.0)
         savings_allowance = max(savings_allowance, starting_rate_savings)
 
     calculation: Dict[str, Any] = {}
@@ -89,10 +121,15 @@ def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str
     }
     remaining_income -= savings_allowance_used
 
-    # 2. Personal Allowance (£12,570)
-    personal_allowance_used = min(12570.0, max(remaining_income, 0.0))
+    # 2. Personal Allowance
+    personal_allowance_used = min(standard_personal_allowance, max(remaining_income, 0.0))
+    pa_title = (
+        f"Personal allowance (less £{transfer_amount:,.0f} Marriage Allowance transferred)"
+        if norm_ma == "transferor"
+        else "Personal allowance"
+    )
     calculation["personal_allowance"] = {
-        "title": "Personal allowance",
+        "title": pa_title,
         "sup1": personal_allowance_used,
         "sup2": 0,
         "amount": 0.0,
@@ -100,9 +137,9 @@ def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str
     }
     remaining_income -= personal_allowance_used
 
-    # 3. Basic Rate (20% on up to 50,270 - 12,570 = 37,700)
+    # 3. Basic Rate (20% on up to £37,700 above personal allowance)
     if remaining_income > 0:
-        basic_band_limit = 50270.0 - 12570.0
+        basic_band_limit = 37700.0
         basic_taxable = min(remaining_income, basic_band_limit)
         calculation["basic_rate"] = {
             "title": "Basic rate",
@@ -113,9 +150,9 @@ def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str
         }
         remaining_income -= basic_taxable
 
-    # 4. Higher Rate (40% on up to 125,140 - 50,270 = 74,870)
+    # 4. Higher Rate (40% on band up to 125,140)
     if remaining_income > 0:
-        higher_band_limit = 125140.0 - 50270.0
+        higher_band_limit = max(125140.0 - (standard_personal_allowance + 37700.0), 0.0)
         higher_taxable = min(remaining_income, higher_band_limit)
         calculation["higher_rate"] = {
             "title": "Higher rate",
@@ -137,10 +174,25 @@ def calculate_income_tax(total_income: float, total_interest: float) -> Dict[str
             "highlight": False,
         }
 
-    total_income_tax = sum(item["amount"] for item in calculation.values())
+    total_tax_before_relief = sum(item["amount"] for item in calculation.values())
+
+    # 6. Marriage Allowance Relief (if recipient)
+    if norm_ma == "recipient":
+        relief_applied = min(total_tax_before_relief, max_relief)
+        calculation["marriage_allowance_relief"] = {
+            "title": "Marriage Allowance tax relief",
+            "sup1": transfer_amount,
+            "sup2": 20,
+            "amount": -relief_applied,
+            "highlight": False,
+        }
+        final_tax_due = max(0.0, total_tax_before_relief - relief_applied)
+    else:
+        final_tax_due = total_tax_before_relief
+
     calculation["income_tax"] = {
         "title": "Income Tax due",
-        "amount": total_income_tax,
+        "amount": final_tax_due,
         "highlight": True,
     }
 
@@ -151,10 +203,12 @@ def generate_tax_summary(
     employments_df: pd.DataFrame,
     interests_df: pd.DataFrame,
     paye_df: pd.DataFrame,
+    marriage_allowance: Optional[str] = None,
+    tax_year: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Aggregates employment, savings, and PAYE tax records to construct the complete summary.
-    Applies HMRC flooring rules to individual income sources.
+    Applies HMRC flooring rules to individual income sources and Marriage Allowance adjustments.
     """
     # Total Salaries floored by employer
     if not employments_df.empty and "payee" in employments_df.columns and "taxable_income" in employments_df.columns:
@@ -190,12 +244,24 @@ def generate_tax_summary(
     else:
         uk_interest = 0.0
 
-    personal_allowance = 12570.0
+    norm_ma = (marriage_allowance or "").strip().lower()
+    transfer_amount, max_relief = get_marriage_allowance_values(tax_year)
+
+    if norm_ma == "transferor":
+        personal_allowance = 12570.0 - transfer_amount
+    else:
+        personal_allowance = 12570.0
+
     total_income = total_salaries + total_benefits + foreign_savings + uk_interest
     taxable_income = max(total_income - personal_allowance, 0.0)
 
     # Tax calculation
-    calculation = calculate_income_tax(total_income, foreign_savings + uk_interest)
+    calculation = calculate_income_tax(
+        total_income,
+        foreign_savings + uk_interest,
+        marriage_allowance=norm_ma,
+        tax_year=tax_year,
+    )
 
     # PAYE tax deducted
     if not paye_df.empty and "paye_gbp" in paye_df.columns:
@@ -206,6 +272,18 @@ def generate_tax_summary(
     total_tax_due = calculation["income_tax"]["amount"]
     net_tax_due = total_tax_due - paye_deducted
 
+    relief_amount = (
+        abs(calculation.get("marriage_allowance_relief", {}).get("amount", 0.0))
+        if norm_ma == "recipient"
+        else 0.0
+    )
+
+    pa_title = (
+        f"Personal allowance (less £{transfer_amount:,.0f} Marriage Allowance transferred)"
+        if norm_ma == "transferor"
+        else "Personal allowance"
+    )
+
     return {
         "income": {
             "total_salaries": {"amount": total_salaries, "highlight": False, "title": "Pay from all employments"},
@@ -213,7 +291,7 @@ def generate_tax_summary(
             "foreign_savings": {"amount": foreign_savings, "highlight": False, "title": "Foreign savings"},
             "uk_interest": {"amount": uk_interest, "highlight": False, "title": "Interest from UK banks, building societies etc"},
             "total_income": {"amount": total_income, "highlight": True, "title": "Total income received"},
-            "personal_allowance": {"amount": personal_allowance, "highlight": False, "title": "Personal allowance"},
+            "personal_allowance": {"amount": personal_allowance, "highlight": False, "title": pa_title},
             "taxable_income": {"amount": taxable_income, "highlight": True, "title": "Total taxable income"},
         },
         "calculation": calculation,
@@ -229,5 +307,8 @@ def generate_tax_summary(
             "total_tax_calculated": total_tax_due,
             "paye_deducted": paye_deducted,
             "net_tax_due": net_tax_due,
+            "marriage_allowance": norm_ma if norm_ma in ("recipient", "transferor") else "none",
+            "marriage_allowance_relief": relief_amount,
         }
     }
+

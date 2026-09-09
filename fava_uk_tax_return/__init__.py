@@ -85,10 +85,33 @@ class UKTaxReturn(FavaExtensionBase):
             return tax_years[1]
         return tax_years[0] if tax_years else "2023/24"
 
-    def get_report_data(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> Dict[str, Any]:
+    def get_selected_marriage_allowance(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> str:
+        """
+        Retrieves Marriage Allowance role ('recipient', 'transferor', or 'none').
+        If specified in request query arguments, uses that value.
+        Otherwise falls back to the configured value for the user and tax year.
+        """
+        self.reload_config()
+        u = user or self.get_selected_user()
+        ty = tax_year or self.get_selected_tax_year()
+
+        param = request.args.get("marriage_allowance") if request else None
+        if param and param.strip().lower() in ("recipient", "transferor", "none"):
+            return param.strip().lower()
+
+        return self.tax_config.get_marriage_allowance(user=u, tax_year=ty)
+
+    def get_report_data(
+        self,
+        user: Optional[str] = None,
+        tax_year: Optional[str] = None,
+        marriage_allowance: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Runs ledger queries and generates complete breakdown and summary data for the selected user and tax year."""
         user = user or self.get_selected_user()
         tax_year = tax_year or self.get_selected_tax_year()
+        if marriage_allowance is None:
+            marriage_allowance = self.get_selected_marriage_allowance(user=user, tax_year=tax_year)
 
         query_runner = LedgerQueryRunner(
             entries=self.ledger.all_entries,
@@ -97,13 +120,19 @@ class UKTaxReturn(FavaExtensionBase):
             payee_country_map=self.tax_config.payee_country_map,
             rate_fetcher=self.rate_fetcher,
         )
-        return query_runner.generate_report(tax_year=tax_year, user=user)
+        return query_runner.generate_report(tax_year=tax_year, user=user, marriage_allowance=marriage_allowance)
 
-    def get_export_csv_url(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> str:
-        """Returns relative URL to download CSV export for user and tax year."""
+    def get_export_csv_url(
+        self,
+        user: Optional[str] = None,
+        tax_year: Optional[str] = None,
+        marriage_allowance: Optional[str] = None,
+    ) -> str:
+        """Returns relative URL to download CSV export for user, tax year, and marriage allowance."""
         u = user or self.get_selected_user()
         ty = tax_year or self.get_selected_tax_year()
-        return f"export_csv?user={urllib.parse.quote(u)}&tax_year={urllib.parse.quote(ty)}"
+        ma = marriage_allowance or self.get_selected_marriage_allowance(user=u, tax_year=ty)
+        return f"export_csv?user={urllib.parse.quote(u)}&tax_year={urllib.parse.quote(ty)}&marriage_allowance={urllib.parse.quote(ma)}"
 
     @extension_endpoint("export_csv")
     def export_csv(self) -> Response:
@@ -111,8 +140,9 @@ class UKTaxReturn(FavaExtensionBase):
         self.reload_config()
         user = self.get_selected_user()
         tax_year = self.get_selected_tax_year()
+        marriage_allowance = self.get_selected_marriage_allowance(user=user, tax_year=tax_year)
 
-        report_data = self.get_report_data(user=user, tax_year=tax_year)
+        report_data = self.get_report_data(user=user, tax_year=tax_year, marriage_allowance=marriage_allowance)
         csv_content = generate_tax_report_csv(report_data)
 
         safe_user = user.replace(" ", "_")

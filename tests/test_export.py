@@ -149,3 +149,38 @@ def test_generate_tax_report_csv_with_empty_data():
     # Valid CSV check
     reader = list(csv.reader(io.StringIO(csv_output)))
     assert len(reader) > 5
+
+
+def test_generate_tax_report_csv_with_marriage_allowance():
+    ma_report = {
+        "user": "Alice",
+        "tax_year": "2023/24",
+        "marriage_allowance": "recipient",
+        "summary": {
+            "summary_metrics": {
+                "total_income": 30000.0,
+                "personal_allowance": 12570.0,
+                "taxable_income": 17430.0,
+                "total_tax_calculated": 3234.0,
+                "paye_deducted": 3000.0,
+                "net_tax_due": 234.0,
+                "marriage_allowance": "recipient",
+                "marriage_allowance_relief": 252.0,
+            },
+            "income": {},
+            "calculation": {
+                "personal_allowance": {"title": "Personal allowance", "sup1": 12570.0, "amount": 0.0},
+                "basic_rate": {"title": "Basic rate", "sup1": 17430.0, "sup2": 20, "amount": 3486.0},
+                "marriage_allowance_relief": {"title": "Marriage Allowance tax relief", "sup1": 1260.0, "sup2": 20, "amount": -252.0},
+                "income_tax": {"title": "Income Tax due", "amount": 3234.0},
+            },
+            "tax_deducted": {},
+        },
+        "employer_breakdowns": {},
+        "interest_breakdowns": {},
+    }
+
+    csv_output = generate_tax_report_csv(ma_report)
+    assert "Marriage Allowance,Recipient (+£252.00 tax relief applied)" in csv_output
+    assert "Marriage Allowance tax relief,1260.00,20%,-252.00" in csv_output
+

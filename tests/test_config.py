@@ -88,3 +88,65 @@ def test_per_category_sub_dictionary():
     assert "payee = 'Acme Corp'" in cfg.queries["salary_query"]
     assert "account ~ 'Income:Interest:Bank:.*{user}.*'" in cfg.queries["interest_query"]
     assert "narration = 'Interest Paid'" in cfg.queries["interest_query"]
+
+
+def test_marriage_allowance_config_all_years():
+    cfg = TaxReturnConfig({"marriage_allowance": {"Alice": "recipient", "Bob": "transferor"}})
+    assert cfg.get_marriage_allowance("Alice", "2022/23") == "recipient"
+    assert cfg.get_marriage_allowance("Alice", "2023/24") == "recipient"
+    assert cfg.get_marriage_allowance("Bob", "2023/24") == "transferor"
+    assert cfg.get_marriage_allowance("Charlie", "2023/24") == "none"
+
+
+def test_marriage_allowance_config_year_scoped():
+    cfg = TaxReturnConfig({
+        "marriage_allowance": {
+            "Alice": {
+                "role": "recipient",
+                "years": ["2022/23", "2023/24"],
+            },
+            "Bob": {
+                "role": "transferor",
+                "from_year": "2023/24",
+                "to_year": "2024/25",
+            },
+        }
+    })
+    # Alice: active for 2022/23 and 2023/24, none for 2021/22 and 2024/25
+    assert cfg.get_marriage_allowance("Alice", "2022/23") == "recipient"
+    assert cfg.get_marriage_allowance("Alice", "2023/24") == "recipient"
+    assert cfg.get_marriage_allowance("Alice", "2021/22") == "none"
+    assert cfg.get_marriage_allowance("Alice", "2024/25") == "none"
+
+    # Bob: active from 2023/24 to 2024/25
+    assert cfg.get_marriage_allowance("Bob", "2022/23") == "none"
+    assert cfg.get_marriage_allowance("Bob", "2023/24") == "transferor"
+    assert cfg.get_marriage_allowance("Bob", "2024/25") == "transferor"
+    assert cfg.get_marriage_allowance("Bob", "2025/26") == "none"
+
+
+def test_marriage_allowance_config_by_tax_year():
+    cfg = TaxReturnConfig({
+        "marriage_allowance": {
+            "2022/23": {"Alice": "recipient", "Bob": "transferor"},
+            "2023/24": {"Alice": "recipient"},
+        }
+    })
+    assert cfg.get_marriage_allowance("Alice", "2022/23") == "recipient"
+    assert cfg.get_marriage_allowance("Bob", "2022/23") == "transferor"
+    assert cfg.get_marriage_allowance("Alice", "2023/24") == "recipient"
+    assert cfg.get_marriage_allowance("Bob", "2023/24") == "none"
+    assert cfg.get_marriage_allowance("Alice", "2024/25") == "none"
+
+
+def test_marriage_allowance_config_by_role():
+    cfg = TaxReturnConfig({
+        "marriage_allowance": {
+            "recipient": ["Alice"],
+            "transferor": ["Bob"],
+        }
+    })
+    assert cfg.get_marriage_allowance("Alice", "2023/24") == "recipient"
+    assert cfg.get_marriage_allowance("Bob", "2023/24") == "transferor"
+    assert cfg.get_marriage_allowance("Charlie", "2023/24") == "none"
+

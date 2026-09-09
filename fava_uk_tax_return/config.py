@@ -242,6 +242,7 @@ class TaxReturnConfig:
 
         self.queries: Dict[str, str] = self._generate_queries()
         self.payee_country_map: Dict[str, str] = dict(DEFAULT_PAYEE_COUNTRY_MAP)
+        self.marriage_allowance: Any = None
         self.parse_config(raw_config)
 
     def _generate_queries(self) -> Dict[str, str]:
@@ -368,3 +369,102 @@ class TaxReturnConfig:
 
         if "payee_country_map" in cfg_dict and isinstance(cfg_dict["payee_country_map"], dict):
             self.payee_country_map.update(cfg_dict["payee_country_map"])
+
+        if "marriage_allowance" in cfg_dict:
+            self.marriage_allowance = cfg_dict["marriage_allowance"]
+
+    def get_marriage_allowance(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> str:
+        """
+        Resolves the Marriage Allowance role ('recipient', 'transferor', or 'none')
+        for the given user and tax year according to the parsed configuration.
+        """
+        if self.marriage_allowance is None:
+            return "none"
+
+        def _normalize_role(val: Any) -> str:
+            if val is True:
+                return "recipient"
+            if not val or val is False:
+                return "none"
+            s = str(val).strip().lower()
+            if s in ("recipient", "receiver", "received"):
+                return "recipient"
+            if s in ("transferor", "giver", "transferred"):
+                return "transferor"
+            return "none"
+
+        def _tax_year_start(ty: str) -> int:
+            try:
+                return int(str(ty).replace("-", "/").split("/")[0])
+            except Exception:
+                return 0
+
+        # Case 1: Simple string or bool (applies to all users and all tax years)
+        if isinstance(self.marriage_allowance, (str, bool)):
+            return _normalize_role(self.marriage_allowance)
+
+        if not isinstance(self.marriage_allowance, dict):
+            return "none"
+
+        u_clean = str(user).strip().lower() if user else ""
+        ty_clean = str(tax_year).strip().replace("-", "/") if tax_year else ""
+
+        # Case 2: Config is keyed by tax year, e.g. {"2022/23": {"Alice": "recipient"}}
+        if ty_clean:
+            for y_k, y_val in self.marriage_allowance.items():
+                if str(y_k).strip().replace("-", "/") == ty_clean:
+                    if isinstance(y_val, dict):
+                        for u_k, u_v in y_val.items():
+                            if u_clean and str(u_k).strip().lower() == u_clean:
+                                return _normalize_role(u_v)
+                    else:
+                        return _normalize_role(y_val)
+
+        # Case 3: Config is keyed by user, e.g. {"Alice": ...}
+        for u_k, u_val in self.marriage_allowance.items():
+            if u_clean and str(u_k).strip().lower() == u_clean:
+                if isinstance(u_val, (str, bool)):
+                    return _normalize_role(u_val)
+                if isinstance(u_val, dict):
+                    role = _normalize_role(
+                        u_val.get("role") or u_val.get("status") or u_val.get("type") or u_val.get("value")
+                    )
+                    # Check explicit years list
+                    if "years" in u_val and ty_clean:
+                        allowed_years = [str(y).strip().replace("-", "/") for y in u_val["years"]]
+                        if ty_clean not in allowed_years:
+                            return "none"
+                    # Check year range
+                    if "from_year" in u_val and ty_clean:
+                        if _tax_year_start(ty_clean) < _tax_year_start(u_val["from_year"]):
+                            return "none"
+                    if "to_year" in u_val and ty_clean:
+                        if _tax_year_start(ty_clean) > _tax_year_start(u_val["to_year"]):
+                            return "none"
+                    # Check if dict maps tax_year -> role, e.g. {"2022/23": "recipient"}
+                    if ty_clean:
+                        for sub_k, sub_v in u_val.items():
+                            if str(sub_k).strip().replace("-", "/") == ty_clean:
+                                return _normalize_role(sub_v)
+                    if role != "none":
+                        return role
+
+        # Case 4: Config is keyed by role name, e.g. {"recipient": ["Alice"], "transferor": ["Bob"]}
+        for role_name in ("recipient", "receiver", "received", "transferor", "giver", "transferred"):
+            if role_name in self.marriage_allowance:
+                users_spec = self.marriage_allowance[role_name]
+                if isinstance(users_spec, (list, tuple)):
+                    if any(u_clean and str(u).strip().lower() == u_clean for u in users_spec):
+                        return _normalize_role(role_name)
+                elif isinstance(users_spec, dict) and u_clean:
+                    for u_k, u_years in users_spec.items():
+                        if str(u_k).strip().lower() == u_clean:
+                            if isinstance(u_years, (list, tuple)) and ty_clean:
+                                allowed_years = [str(y).strip().replace("-", "/") for y in u_years]
+                                if ty_clean in allowed_years:
+                                    return _normalize_role(role_name)
+                            else:
+                                return _normalize_role(role_name)
+
+        return "none"
+

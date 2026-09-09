@@ -258,7 +258,12 @@ class LedgerQueryRunner:
         )
         return paye
 
-    def generate_report(self, tax_year: str, user: str) -> Dict[str, Any]:
+    def generate_report(
+        self,
+        tax_year: str,
+        user: str,
+        marriage_allowance: Optional[str] = None,
+    ) -> Dict[str, Any]:
         """Runs all queries and calculates the full UK tax return breakdown for a given tax year and user."""
         start_year, end_year = parse_tax_year(tax_year)
 
@@ -302,7 +307,13 @@ class LedgerQueryRunner:
         paye_df = self._enrich_paye(paye_df)
 
         # 4. Generate Summary & Tax calculation
-        summary = generate_tax_summary(employments_df, interests_df, paye_df)
+        summary = generate_tax_summary(
+            employments_df,
+            interests_df,
+            paye_df,
+            marriage_allowance=marriage_allowance,
+            tax_year=tax_year,
+        )
 
         # 5. Format Employment tables by employer
         employer_breakdowns = {}
@@ -362,9 +373,12 @@ class LedgerQueryRunner:
                     "total_gbp": float(df["interest_gbp"].sum()),
                 }
 
+        ma_role = marriage_allowance or summary.get("summary_metrics", {}).get("marriage_allowance", "none")
+
         return {
             "tax_year": tax_year,
             "user": user,
+            "marriage_allowance": ma_role,
             "summary": summary,
             "employer_breakdowns": employer_breakdowns,
             "interest_breakdowns": interest_breakdowns,
@@ -383,11 +397,18 @@ def generate_tax_report_csv(report: Dict[str, Any]) -> str:
     tax_year = report.get("tax_year", "")
     summary = report.get("summary", {})
     metrics = summary.get("summary_metrics", {})
+    ma_role = metrics.get("marriage_allowance", report.get("marriage_allowance", "none"))
 
     # Section 1: Header / Metadata
     writer.writerow(["UK SELF ASSESSMENT TAX RETURN REPORT"])
     writer.writerow(["Taxpayer", user])
     writer.writerow(["Tax Year", tax_year])
+    if ma_role == "recipient":
+        writer.writerow(["Marriage Allowance", "Recipient (+£252.00 tax relief applied)"])
+    elif ma_role == "transferor":
+        writer.writerow(["Marriage Allowance", "Transferor (-£1,260.00 allowance transferred)"])
+    else:
+        writer.writerow(["Marriage Allowance", "None / Not applied"])
     writer.writerow(["Generated Date", datetime.date.today().isoformat()])
     writer.writerow([])
 

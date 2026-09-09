@@ -97,3 +97,40 @@ def test_tax_summary_with_flooring():
     assert summary["tax_deducted"]["paye"]["amount"] == 4000.0
     expected_tax = summary["calculation"]["income_tax"]["amount"]
     assert summary["tax_deducted"]["total_income_tax_due"]["amount"] == expected_tax - 4000.0
+
+
+def test_marriage_allowance_recipient():
+    # £30,000 salary
+    # Normal tax: (30,000 - 12,570) * 0.20 = 17,430 * 0.20 = £3,486.00
+    # Recipient gets £252.00 relief -> £3,486.00 - £252.00 = £3,234.00
+    res = calculate_income_tax(total_income=30000, total_interest=0, marriage_allowance="recipient", tax_year="2023/24")
+    assert res["personal_allowance"]["sup1"] == 12570.0
+    assert "marriage_allowance_relief" in res
+    assert res["marriage_allowance_relief"]["amount"] == -252.0
+    assert res["income_tax"]["amount"] == pytest.approx(3486.0 - 252.0)
+
+    # Capped relief when tax liability is low (e.g. £100 tax liability)
+    # Income = 12570 + 500 = 13070 -> Tax before relief = 500 * 0.20 = £100
+    # Relief capped at £100 -> Final tax = £0.00
+    res_low = calculate_income_tax(total_income=13070, total_interest=0, marriage_allowance="recipient", tax_year="2023/24")
+    assert res_low["marriage_allowance_relief"]["amount"] == -100.0
+    assert res_low["income_tax"]["amount"] == 0.0
+
+
+def test_marriage_allowance_transferor():
+    # £30,000 salary
+    # Transferor personal allowance: 12,570 - 1,260 = £11,310
+    # Taxable: 30,000 - 11,310 = £18,690 at 20% = £3,738.00
+    res = calculate_income_tax(total_income=30000, total_interest=0, marriage_allowance="transferor", tax_year="2023/24")
+    assert res["personal_allowance"]["sup1"] == 11310.0
+    assert res["basic_rate"]["sup1"] == 30000 - 11310
+    assert res["income_tax"]["amount"] == pytest.approx((30000 - 11310) * 0.20)
+    assert "marriage_allowance_relief" not in res
+
+
+def test_marriage_allowance_prior_year_2020():
+    # For 2020/21: transfer amount is £1,250, relief is £250
+    res = calculate_income_tax(total_income=30000, total_interest=0, marriage_allowance="recipient", tax_year="2020/21")
+    assert res["marriage_allowance_relief"]["amount"] == -250.0
+    assert res["marriage_allowance_relief"]["sup1"] == 1250.0
+

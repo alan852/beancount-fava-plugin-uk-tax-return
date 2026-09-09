@@ -86,7 +86,8 @@ def test_extension_http_render():
         assert "Official HMRC Rates Applied" in html
         assert "Print / PDF" in html
         assert "Export CSV" in html
-        assert "export_csv?user=Alice&amp;tax_year=2023%2F24" in html or "export_csv?user=Alice&tax_year=2023/24" in html or "export_csv" in html
+        assert "Marriage Allowance:" in html
+        assert 'name="marriage_allowance"' in html
     finally:
         Path(temp_path).unlink(missing_ok=True)
 
@@ -119,6 +120,84 @@ def test_extension_export_csv():
         assert "2023-04-10" in csv_text
     finally:
         Path(temp_path).unlink(missing_ok=True)
+
+
+def test_extension_marriage_allowance_workflow():
+    BEAN_WITH_MA = """
+option "title" "Tax Return MA Test"
+option "operating_currency" "GBP"
+
+2020-01-01 custom "fava-extension" "fava_uk_tax_return" "{
+    \\"users\\": [\\"Alice\\", \\"Bob\\"],
+    \\"first_tax_year\\": \\"2022/23\\",
+    \\"marriage_allowance\\": {
+        \\"Alice\\": {
+            \\"role\\": \\"recipient\\",
+            \\"years\\": [\\"2023/24\\"]
+        },
+        \\"Bob\\": {
+            \\"role\\": \\"transferor\\",
+            \\"years\\": [\\"2023/24\\"]
+        }
+    }
+}"
+
+2022-01-01 open Assets:Bank:UK GBP
+2022-01-01 open Income:Salary:Alice GBP
+2022-01-01 open Income:Salary:Bob GBP
+
+2023-05-01 * "Tech Corp" "Salary Alice"
+  Income:Salary:Alice             -30000.00 GBP
+  Assets:Bank:UK                   30000.00 GBP
+
+2023-05-01 * "Tech Corp" "Salary Bob"
+  Income:Salary:Bob               -30000.00 GBP
+  Assets:Bank:UK                   30000.00 GBP
+"""
+    with tempfile.NamedTemporaryFile("w+", suffix=".bean", delete=False) as f:
+        f.write(BEAN_WITH_MA)
+        temp_path = f.name
+
+    try:
+        from fava.application import create_app
+        app = create_app([Path(temp_path).resolve()])
+        app.testing = True
+        client = app.test_client()
+
+        with app.app_context():
+            slug = list(app.config["LEDGERS"].ledgers_by_slug.keys())[0]
+
+        # 1. Alice in 2023/24 should automatically default to recipient and have relief applied
+        res_alice_23 = client.get(f"/{slug}/extension/UKTaxReturn/?tax_year=2023/24&user=Alice")
+        assert res_alice_23.status_code == 200
+        html = res_alice_23.data.decode("utf-8")
+        assert 'value="recipient" selected' in html
+        assert "Marriage Allowance tax relief" in html
+        assert "-£252.00" in html
+
+        # 2. Alice in 2022/23 (year outside scoped years) defaults to none
+        res_alice_22 = client.get(f"/{slug}/extension/UKTaxReturn/?tax_year=2022/23&user=Alice")
+        assert res_alice_22.status_code == 200
+        html_22 = res_alice_22.data.decode("utf-8")
+        assert 'value="none" selected' in html_22
+        assert "Marriage Allowance tax relief" not in html_22
+
+        # 3. Bob in 2023/24 defaults to transferor and has reduced personal allowance
+        res_bob_23 = client.get(f"/{slug}/extension/UKTaxReturn/?tax_year=2023/24&user=Bob")
+        assert res_bob_23.status_code == 200
+        html_bob = res_bob_23.data.decode("utf-8")
+        assert 'value="transferor" selected' in html_bob
+        assert "11,310.00" in html_bob
+
+        # 4. CSV export respects URL marriage_allowance parameter
+        res_csv = client.get(f"/{slug}/extension/UKTaxReturn/export_csv?tax_year=2023/24&user=Alice&marriage_allowance=recipient")
+        assert res_csv.status_code == 200
+        csv_text = res_csv.data.decode("utf-8")
+        assert "Marriage Allowance,Recipient (+£252.00 tax relief applied)" in csv_text
+        assert "Marriage Allowance tax relief,1260.00,20%,-252.00" in csv_text
+    finally:
+        Path(temp_path).unlink(missing_ok=True)
+
 
 
 

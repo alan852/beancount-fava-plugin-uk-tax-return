@@ -2,7 +2,8 @@
 {% set tax_year = extension.get_selected_tax_year() %}
 {% set users = extension.get_users() %}
 {% set tax_years = extension.get_tax_years() %}
-{% set report = extension.get_report_data(user, tax_year) %}
+{% set marriage_allowance = extension.get_selected_marriage_allowance(user, tax_year) %}
+{% set report = extension.get_report_data(user, tax_year, marriage_allowance) %}
 {% set summary = report.summary %}
 {% set metrics = summary.summary_metrics %}
 
@@ -436,6 +437,12 @@
     <div class="uk-tax-print-meta">
       <div><strong>Taxpayer:</strong> {{ user }}</div>
       <div><strong>Tax Year:</strong> {{ tax_year }}</div>
+      <div>
+        <strong>Marriage Allowance:</strong> 
+        {% if marriage_allowance == 'recipient' %}Recipient (+£252.00 relief applied)
+        {% elif marriage_allowance == 'transferor' %}Transferor (-£1,260.00 allowance transferred)
+        {% else %}None / Not applied{% endif %}
+      </div>
       <div><strong>Status:</strong> Assessment Calculation Breakdown</div>
     </div>
   </div>
@@ -466,6 +473,15 @@
         {% else %}
           <input type="hidden" name="user" value="{{ user }}">
         {% endif %}
+
+        <div class="uk-tax-filter-group">
+          <label for="marriage_allowance_select">Marriage Allowance:</label>
+          <select id="marriage_allowance_select" name="marriage_allowance" onchange="this.form.submit()">
+            <option value="none" {% if marriage_allowance == 'none' %}selected{% endif %}>None</option>
+            <option value="recipient" {% if marriage_allowance == 'recipient' %}selected{% endif %}>Recipient (+£252 relief)</option>
+            <option value="transferor" {% if marriage_allowance == 'transferor' %}selected{% endif %}>Transferor (-£1,260 allowance)</option>
+          </select>
+        </div>
       </div>
 
       <div class="uk-tax-toolbar-actions">
@@ -481,7 +497,7 @@
             </svg>
             <span>Print / PDF</span>
           </button>
-          <a href="{{ extension.get_export_csv_url(user, tax_year) }}" class="uk-tax-btn uk-tax-btn-csv" title="Download report as CSV spreadsheet">
+          <a href="{{ extension.get_export_csv_url(user, tax_year, marriage_allowance) }}" class="uk-tax-btn uk-tax-btn-csv" title="Download report as CSV spreadsheet">
             <svg class="uk-tax-btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>
@@ -504,7 +520,7 @@
       <div class="uk-tax-card">
         <div class="uk-tax-card-title">Personal Allowance</div>
         <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.personal_allowance) }}</div>
-        <div class="uk-tax-card-footer">Tax-free allowance</div>
+        <div class="uk-tax-card-footer">{% if marriage_allowance == 'transferor' %}Less £1,260 transferred{% else %}Tax-free allowance{% endif %}</div>
       </div>
 
       <div class="uk-tax-card">
@@ -516,7 +532,7 @@
       <div class="uk-tax-card">
         <div class="uk-tax-card-title">Total Tax Calculated</div>
         <div class="uk-tax-card-value">£{{ "{:,.2f}".format(metrics.total_tax_calculated) }}</div>
-        <div class="uk-tax-card-footer">Income tax liability</div>
+        <div class="uk-tax-card-footer">{% if metrics.marriage_allowance_relief > 0 %}Includes £{{ "{:,.2f}".format(metrics.marriage_allowance_relief) }} relief{% else %}Income tax liability{% endif %}</div>
       </div>
 
       <div class="uk-tax-card">
@@ -579,7 +595,7 @@
           <td>{{ row.title }}</td>
           <td class="num">{% if 'sup1' in row %}£{{ "{:,.2f}".format(row.sup1) }}{% else %}-{% endif %}</td>
           <td class="num">{% if 'sup2' in row %}{{ row.sup2 }}%{% else %}-{% endif %}</td>
-          <td class="num">£{{ "{:,.2f}".format(row.amount) }}</td>
+          <td class="num">{% if row.amount < 0 %}-£{{ "{:,.2f}".format(row.amount|abs) }}{% else %}£{{ "{:,.2f}".format(row.amount) }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
@@ -597,7 +613,7 @@
         {% for k, row in summary.tax_deducted.items() %}
         <tr class="{% if row.highlight %}highlight-row{% endif %}">
           <td>{{ row.title }}</td>
-          <td class="num">£{{ "{:,.2f}".format(row.amount) }}</td>
+          <td class="num">{% if row.amount < 0 %}-£{{ "{:,.2f}".format(row.amount|abs) }}{% else %}£{{ "{:,.2f}".format(row.amount) }}{% endif %}</td>
         </tr>
         {% endfor %}
       </tbody>
