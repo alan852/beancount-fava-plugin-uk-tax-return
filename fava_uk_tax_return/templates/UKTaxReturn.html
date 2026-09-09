@@ -231,27 +231,38 @@
       line-height: 1.2;
       transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
       font-family: inherit;
+      background: var(--background, #fff);
+      color: var(--text-color, #333) !important;
+      border: 1px solid var(--border, #ccc);
+    }
+    .uk-tax-btn:link,
+    .uk-tax-btn:visited {
+      color: var(--text-color, #333) !important;
+    }
+    .uk-tax-btn:hover,
+    .uk-tax-btn:focus-visible {
+      background: var(--background-darkest, #e6e6e6);
+      border-color: var(--text-color-lighter, #999);
+      color: var(--text-color, #333) !important;
     }
     .uk-tax-btn-icon {
       flex-shrink: 0;
+      stroke: currentColor;
     }
     .uk-tax-btn-print {
       background: var(--background, #fff);
-      color: var(--text-color, #333);
+      color: var(--text-color, #333) !important;
       border: 1px solid var(--border, #ccc);
     }
-    .uk-tax-btn-print:hover {
-      background: var(--background-darkest, #e6e6e6);
-      border-color: var(--text-color-lighter, #999);
-    }
     .uk-tax-btn-csv {
-      background: var(--link-color, #0065a3);
-      color: #fff;
-      border: 1px solid var(--link-color, #0065a3);
+      background: var(--background, #fff);
+      color: var(--text-color, #333) !important;
+      border: 1px solid var(--border, #ccc);
     }
-    .uk-tax-btn-csv:hover {
-      opacity: 0.9;
-      color: #fff;
+    .uk-tax-btn-csv:hover,
+    .uk-tax-btn-csv:focus-visible {
+      border-color: var(--link-color, #0065a3);
+      color: var(--link-color, #0065a3) !important;
     }
     .uk-tax-print-header {
       display: none;
@@ -497,7 +508,7 @@
             </svg>
             <span>Print / PDF</span>
           </button>
-          <a href="{{ extension.get_export_csv_url(user, tax_year, marriage_allowance) }}" class="uk-tax-btn uk-tax-btn-csv" title="Download report as CSV spreadsheet">
+          <a href="{{ extension.get_export_csv_url(user, tax_year, marriage_allowance) }}" class="uk-tax-btn uk-tax-btn-csv" data-remote download title="Download report as CSV spreadsheet">
             <svg class="uk-tax-btn-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
               <polyline points="7 10 12 15 17 10"></polyline>

@@ -86,6 +86,8 @@ def test_extension_http_render():
         assert "Official HMRC Rates Applied" in html
         assert "Print / PDF" in html
         assert "Export CSV" in html
+        assert "data-remote" in html
+        assert "download" in html
         assert "Marriage Allowance:" in html
         assert 'name="marriage_allowance"' in html
     finally:
