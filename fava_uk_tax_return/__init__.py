@@ -85,19 +85,40 @@ class UKTaxReturn(FavaExtensionBase):
             return tax_years[1]
         return tax_years[0] if tax_years else "2023/24"
 
+    def get_configured_marriage_allowance_map(self) -> Dict[str, Dict[str, str]]:
+        """
+        Returns a mapping of user -> { tax_year -> configured_role }
+        for all configured users and available tax years.
+        """
+        self.reload_config()
+        users = self.get_users()
+        tax_years = self.get_tax_years()
+        return {
+            u: {ty: self.tax_config.get_marriage_allowance(user=u, tax_year=ty) for ty in tax_years}
+            for u in users
+        }
+
     def get_selected_marriage_allowance(self, user: Optional[str] = None, tax_year: Optional[str] = None) -> str:
         """
         Retrieves Marriage Allowance role ('recipient', 'transferor', or 'none').
-        If specified in request query arguments, uses that value.
+        If Tax Year or Taxpayer was changed, reverts to the configured value.
+        If specified in request query arguments without a change in Tax Year/Taxpayer, uses that value.
         Otherwise falls back to the configured value for the user and tax year.
         """
         self.reload_config()
         u = user or self.get_selected_user()
         ty = tax_year or self.get_selected_tax_year()
 
-        param = request.args.get("marriage_allowance") if request else None
-        if param and param.strip().lower() in ("recipient", "transferor", "none"):
-            return param.strip().lower()
+        if request:
+            last_ty = request.args.get("_last_tax_year")
+            last_u = request.args.get("_last_user")
+            # If Tax Year or Taxpayer was changed, revert to the configured value for the new combination
+            if (last_ty and last_ty != ty) or (last_u and last_u != u):
+                return self.tax_config.get_marriage_allowance(user=u, tax_year=ty)
+
+            param = request.args.get("marriage_allowance")
+            if param and param.strip().lower() in ("recipient", "transferor", "none"):
+                return param.strip().lower()
 
         return self.tax_config.get_marriage_allowance(user=u, tax_year=ty)
 

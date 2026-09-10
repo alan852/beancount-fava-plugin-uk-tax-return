@@ -461,11 +461,13 @@
   <!-- Sticky Header: Filter Toolbar & KPI Summary Cards -->
   <div class="uk-tax-sticky-header">
     <!-- Filter Toolbar -->
-    <form method="get" class="uk-tax-toolbar">
+    <form id="uk_tax_form" method="get" class="uk-tax-toolbar">
+      <input type="hidden" name="_last_tax_year" value="{{ tax_year }}">
+      <input type="hidden" name="_last_user" value="{{ user }}">
       <div class="uk-tax-filters">
         <div class="uk-tax-filter-group">
           <label for="tax_year_select">Tax Year:</label>
-          <select id="tax_year_select" name="tax_year" onchange="this.form.submit()">
+          <select id="tax_year_select" name="tax_year" onchange="onTaxYearOrUserChange()">
             {% for yr in tax_years %}
               <option value="{{ yr }}" {% if yr == tax_year %}selected{% endif %}>{{ yr }}</option>
             {% endfor %}
@@ -475,14 +477,14 @@
         {% if users|length > 1 %}
         <div class="uk-tax-filter-group">
           <label for="user_select">Taxpayer:</label>
-          <select id="user_select" name="user" onchange="this.form.submit()">
+          <select id="user_select" name="user" onchange="onTaxYearOrUserChange()">
             {% for u in users %}
               <option value="{{ u }}" {% if u == user %}selected{% endif %}>{{ u }}</option>
             {% endfor %}
           </select>
         </div>
         {% else %}
-          <input type="hidden" name="user" value="{{ user }}">
+          <input type="hidden" id="user_select" name="user" value="{{ user }}">
         {% endif %}
 
         <div class="uk-tax-filter-group">
@@ -519,8 +521,32 @@
         </div>
       </div>
     </form>
+    <script id="configured-marriage-allowance-data" type="application/json">
+      {{ extension.get_configured_marriage_allowance_map() | tojson }}
+    </script>
+    <script>
+      (function() {
+        var dataEl = document.getElementById('configured-marriage-allowance-data');
+        window.configuredMarriageAllowances = dataEl ? JSON.parse(dataEl.textContent) : {};
+        window.onTaxYearOrUserChange = function() {
+          var userEl = document.getElementById('user_select');
+          var user = userEl ? userEl.value : '{{ user }}';
+          var tyEl = document.getElementById('tax_year_select');
+          var taxYear = tyEl ? tyEl.value : '{{ tax_year }}';
+          var maSelect = document.getElementById('marriage_allowance_select');
+          if (maSelect && window.configuredMarriageAllowances) {
+            var userMap = window.configuredMarriageAllowances[user] || {};
+            var configuredVal = userMap[taxYear] || 'none';
+            maSelect.value = configuredVal;
+          }
+          var form = document.getElementById('uk_tax_form');
+          if (form) {
+            form.submit();
+          }
+        };
+      })();
+    </script>
 
-    <!-- KPI Metric Summary Cards -->
     <div class="uk-tax-cards-grid">
       <div class="uk-tax-card uk-tax-card-accent">
         <div class="uk-tax-card-title">Total Income</div>

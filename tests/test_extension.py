@@ -197,6 +197,43 @@ option "operating_currency" "GBP"
         csv_text = res_csv.data.decode("utf-8")
         assert "Marriage Allowance,Recipient (+£252.00 tax relief applied)" in csv_text
         assert "Marriage Allowance tax relief,1260.00,20%,-252.00" in csv_text
+
+        # 5. When Tax Year is changed, marriage allowance reverts to configured value for that year
+        # (e.g., old form had Alice 2023/24 recipient, now submitting tax_year=2022/23)
+        res_year_change = client.get(
+            f"/{slug}/extension/UKTaxReturn/?tax_year=2022/23&user=Alice&_last_tax_year=2023/24&_last_user=Alice&marriage_allowance=recipient"
+        )
+        assert res_year_change.status_code == 200
+        html_yc = res_year_change.data.decode("utf-8")
+        assert 'value="none" selected' in html_yc
+        assert "Marriage Allowance tax relief" not in html_yc
+
+        # 6. When Taxpayer is changed, marriage allowance reverts to configured value for that user
+        # (e.g., old form had Alice recipient, now submitting user=Bob for 2023/24)
+        res_user_change = client.get(
+            f"/{slug}/extension/UKTaxReturn/?tax_year=2023/24&user=Bob&_last_tax_year=2023/24&_last_user=Alice&marriage_allowance=recipient"
+        )
+        assert res_user_change.status_code == 200
+        html_uc = res_user_change.data.decode("utf-8")
+        assert 'value="transferor" selected' in html_uc
+        assert "11,310.00" in html_uc
+
+        # 7. When neither Tax Year nor Taxpayer changed, manual selection is respected
+        res_manual_override = client.get(
+            f"/{slug}/extension/UKTaxReturn/?tax_year=2023/24&user=Alice&_last_tax_year=2023/24&_last_user=Alice&marriage_allowance=transferor"
+        )
+        assert res_manual_override.status_code == 200
+        html_mo = res_manual_override.data.decode("utf-8")
+        assert 'value="transferor" selected' in html_mo
+
+        # 8. Check that get_configured_marriage_allowance_map provides correct mappings
+        ledger = app.config["LEDGERS"].ledgers_by_slug[slug]
+        ext = ledger.extensions.get_extension("UKTaxReturn")
+        ma_map = ext.get_configured_marriage_allowance_map()
+        assert ma_map["Alice"]["2023/24"] == "recipient"
+        assert ma_map["Alice"]["2022/23"] == "none"
+        assert ma_map["Bob"]["2023/24"] == "transferor"
+        assert ma_map["Bob"]["2022/23"] == "none"
     finally:
         Path(temp_path).unlink(missing_ok=True)
 
