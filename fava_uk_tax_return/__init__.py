@@ -25,6 +25,7 @@ class UKTaxReturn(FavaExtensionBase):
         self.rate_fetcher = default_rate_fetcher
         if self.tax_config.title:
             self.report_title = self.tax_config.title
+        self.reload_config()
 
     def reload_config(self) -> None:
         """Dynamically reload configuration from the latest Custom directives in the ledger."""
@@ -49,19 +50,12 @@ class UKTaxReturn(FavaExtensionBase):
         super().after_load_file()
         self.reload_config()
 
-    def before_request(self) -> None:
-        """Called by Fava before handling an HTTP request."""
-        super().before_request()
-        self.reload_config()
-
     def get_users(self) -> List[str]:
         """Returns the list of configured taxpayers."""
-        self.reload_config()
         return self.tax_config.users or ["Default"]
 
     def get_tax_years(self) -> List[str]:
         """Returns the list of available tax years (e.g. 2022/23 up to current tax year)."""
-        self.reload_config()
         years = generate_tax_years(self.tax_config.first_tax_year)
         # Reverse so newest tax years appear first in dropdown
         return list(reversed(years))
@@ -90,7 +84,6 @@ class UKTaxReturn(FavaExtensionBase):
         Returns a mapping of user -> { tax_year -> configured_role }
         for all configured users and available tax years.
         """
-        self.reload_config()
         users = self.get_users()
         tax_years = self.get_tax_years()
         return {
@@ -105,7 +98,6 @@ class UKTaxReturn(FavaExtensionBase):
         If specified in request query arguments without a change in Tax Year/Taxpayer, uses that value.
         Otherwise falls back to the configured value for the user and tax year.
         """
-        self.reload_config()
         u = user or self.get_selected_user()
         ty = tax_year or self.get_selected_tax_year()
 
@@ -158,7 +150,6 @@ class UKTaxReturn(FavaExtensionBase):
     @extension_endpoint("export_csv")
     def export_csv(self) -> Response:
         """Endpoint to export UK Tax Return report as a CSV attachment."""
-        self.reload_config()
         user = self.get_selected_user()
         tax_year = self.get_selected_tax_year()
         marriage_allowance = self.get_selected_marriage_allowance(user=user, tax_year=tax_year)
